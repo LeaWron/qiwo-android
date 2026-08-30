@@ -40,23 +40,17 @@ set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
 set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
 add_subdirectory("${RIME_PLUGIN_SRC}/fcitx5-rime" fcitx5-rime)
 
-# shared rime data; installed with COMPONENT config so that the app's
-# fcitxComponent includeLibs mechanism picks it up
-install(FILES
-        "${RIME_PLUGIN_SRC}/default.yaml"
-        "${RIME_PLUGIN_SRC}/rime-essay/essay.txt"
-        "${RIME_PLUGIN_SRC}/rime-prelude/key_bindings.yaml"
-        "${RIME_PLUGIN_SRC}/rime-prelude/punctuation.yaml"
-        "${RIME_PLUGIN_SRC}/rime-prelude/symbols.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_pinyin_fluency.schema.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_pinyin_simp.schema.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_pinyin_tw.schema.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_pinyin.dict.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_pinyin.schema.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/luna_quanpin.schema.yaml"
-        "${RIME_PLUGIN_SRC}/rime-luna-pinyin/pinyin.yaml"
-        "${RIME_PLUGIN_SRC}/rime-stroke/stroke.dict.yaml"
-        "${RIME_PLUGIN_SRC}/rime-stroke/stroke.schema.yaml"
+# Qiwo: ship rime-frost as the shared rime data (product schema set),
+# instead of the upstream plugin's luna-pinyin base data. Installed with
+# COMPONENT config so that the app's fcitxComponent includeLibs mechanism
+# picks it up. Excludes: dictionary-making raw materials (others/, ~103MB),
+# the unused tencent dict, and repo metadata.
+set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/rime-frost")
+install(DIRECTORY "${FROST_DIR}/"
         DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data"
         COMPONENT config
+        PATTERN ".git*" EXCLUDE
+        PATTERN "others" EXCLUDE
+        PATTERN "tencent.dict.yaml" EXCLUDE
+        PATTERN "README.md" EXCLUDE
         )
