@@ -102,6 +102,20 @@ class InputView(
     private val returnKeyDrawable = ReturnKeyDrawableComponent()
     private val preeditEmptyState = PreeditEmptyStateComponent()
     private val preedit = PreeditComponent()
+
+    private val preeditLocation = intArrayOf(0, 0)
+
+    /**
+     * Qiwo: top Y (in window coordinates) of the floating preedit when visible,
+     * so the service can include it in the IME window's touchable region
+     * (tap-to-move-caret). Null when the preedit is hidden.
+     */
+    fun preeditVisibleTopInWindow(): Int? {
+        val v = preedit.ui.root
+        if (v.visibility != View.VISIBLE) return null
+        v.getLocationInWindow(preeditLocation)
+        return preeditLocation[1]
+    }
     private val commonKeyActionListener = CommonKeyActionListener()
     private val windowManager = InputWindowManager()
     private val kawaiiBar = KawaiiBarComponent()

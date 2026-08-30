@@ -603,7 +603,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             outInsets.apply {
                 contentTopInsets = inputViewLocation[1]
                 visibleTopInsets = inputViewLocation[1]
-                touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
+                // Qiwo: the floating preedit sits above keyboardView, outside the
+                // default touchable area; include it via a touchable region so it
+                // can receive taps (tap-to-move-caret) without shifting app insets
+                val preeditTop = inputView?.preeditVisibleTopInWindow()
+                if (preeditTop != null && preeditTop < inputViewLocation[1]) {
+                    touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                    touchableRegion.set(0, preeditTop, decorView.width, decorView.height)
+                } else {
+                    touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
+                }
             }
         } else {
             val n = decorView.findViewById<View>(android.R.id.navigationBarBackground)?.height ?: 0
