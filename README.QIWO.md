@@ -33,6 +33,39 @@ git checkout dev/qiwo && git rebase master
 5. 自动空格：本地开关 + commit 钩子接 qiwo-input-format-core JNI
    （不入同步，决策 D7）
 
+## Windows 构建备忘（2026-08-30 实测）
+
+上游 README 的依赖版本有滞后，实际要求以 `build-logic/convention/src/main/kotlin/Versions.kt` 为准：
+
+- NDK **28.0.13004108**（非 README 写的 25）、CMake **3.31.6**（非 3.22.1，`sdkmanager "cmake;3.31.6"` 安装）
+- JDK 17–21（Gradle 9.6.1；系统默认 Java 26 过新，构建时 `JAVA_HOME` 指向 JDK 21）
+- `git config --global core.symlinks true`（需开发者模式；本仓库含符号链接，若已在关闭状态下克隆，
+  删除受影响文件后 `git checkout -- .` 重新检出）
+- host 依赖 ECM：`FindECM.cmake` 优先读环境变量 `ECM_DIR`，Windows 默认找
+  `C:/msys64/ucrt64/share/ECM/cmake`。本机做法：KDE/extra-cmake-modules 源码
+  `cmake --install` 到该前缀（纯脚本包，无需编译器，不经 pacman）
+- host 依赖 msgfmt：用 msys2 `/usr/bin/msgfmt`（构建时把 `/c/msys64/usr/bin` 加入 PATH）。
+  注意 msys2 gettext **不带 AppStream ITS 规则**，需将 appstream 仓库 `data/its/` 的
+  `metainfo.its`/`metainfo.loc` 放入 `C:/msys64/usr/share/gettext/its/`
+  （及 `gettext-0.22/its/`），否则 `generate-desktop-file` 目标报
+  "cannot locate ITS rules"
+- `local.properties` 写 `sdk.dir=D:/Programs/Android/Sdk`（正斜杠；反斜杠会被
+  properties 转义吃掉）
+- 若遇 `AccessDeniedException: C:\Windows\kotlin-compiler-*.alive`：fork 出的
+  single-use daemon 的 java.io.tmpdir 回退到了 C:\Windows，在
+  `org.gradle.jvmargs` 里显式加 `-Djava.io.tmpdir=<用户临时目录>`
+
+构建命令（仅 arm64）：
+
+```sh
+JAVA_HOME="C:\Program Files\Java\jdk-21.0.11" PATH="/c/msys64/usr/bin:$PATH" \
+  ./gradlew -PbuildABI=arm64-v8a :app:assembleDebug :plugin:rime:assembleDebug
+```
+
+产物：`app/build/outputs/apk/debug/`（约 59MB）与
+`plugin/rime/build/outputs/apk/debug/`（约 8.7MB）。debug 构建包名带 `.debug`
+后缀（`org.fcitx.fcitx5.android.debug`），主程序与插件需同变体配对安装。
+
 ## 许可证注意
 
 fcitx5-android 为 LGPL-2.1；本仓库当前为私有。**对外分发 APK 时须满足
