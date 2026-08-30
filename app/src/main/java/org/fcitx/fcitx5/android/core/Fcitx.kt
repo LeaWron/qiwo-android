@@ -453,7 +453,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                 runCatching {
                     val configDir = java.io.File(getExternalFilesDir(null) ?: filesDir, "config")
                     val profile = java.io.File(configDir, "profile")
-                    if (!profile.exists()) {
+                    // self-heal: fcitx prunes unavailable IMs from the group; rime is
+                    // the product engine and must always be present
+                    val hasRime = profile.exists() && profile.readText().contains("Name=rime")
+                    if (!hasRime) {
                         configDir.mkdirs()
                         profile.writeText(
                             """
