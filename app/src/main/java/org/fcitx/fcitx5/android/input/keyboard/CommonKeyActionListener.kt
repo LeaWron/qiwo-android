@@ -21,6 +21,7 @@ import org.fcitx.fcitx5.android.input.dialog.InputMethodPickerDialog
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Reset
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Selection
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Stopped
+import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ClearInputAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.CommitAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.DeleteSelectionAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.FcitxKeyAction
@@ -149,6 +150,21 @@ class CommonKeyActionListener :
                             service.applySelectionOffset(action.start, action.end)
                         }
                         Reset -> {}
+                    }
+                }
+                is ClearInputAction -> {
+                    backspaceSwipeState = Stopped
+                    if (!preeditState.isEmpty) {
+                        // composing: clear the composition only
+                        service.postFcitxJob { reset() }
+                    } else {
+                        // not composing: clear all text before the cursor
+                        service.currentInputConnection?.also { ic ->
+                            ic.beginBatchEdit()
+                            val before = ic.getTextBeforeCursor(65536, 0)?.length ?: 0
+                            if (before > 0) ic.deleteSurroundingText(before, 0)
+                            ic.endBatchEdit()
+                        }
                     }
                 }
                 is DeleteSelectionAction -> {

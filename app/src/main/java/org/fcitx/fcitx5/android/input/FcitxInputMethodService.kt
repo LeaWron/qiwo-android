@@ -700,6 +700,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val subtype = inputMethodManager.currentInputMethodSubtype ?: return
                 val im = SubtypeManager.inputMethodOf(subtype)
+                // Qiwo: dynamic subtypes disabled; don't force-switch on unknown subtype
+                if (SubtypeManager.subtypeOf(im) == null) return
                 postFcitxJob {
                     activateIme(im)
                 }
@@ -721,6 +723,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val im = SubtypeManager.inputMethodOf(newSubtype)
             Timber.d("onCurrentInputMethodSubtypeChanged: im=$im")
+            // Qiwo: dynamic subtypes disabled; ignore subtype changes we don't know
+            if (SubtypeManager.subtypeOf(im) == null) return
             // don't change input method if this "subtype change" was our notify to system
             // see [^1]
             if (skipNextSubtypeChange == im) {

@@ -179,7 +179,8 @@ abstract class BaseKeyboard(
                 swipeEnabled = true
                 swipeRepeatEnabled = true
                 swipeThresholdX = selectionSwipeThreshold
-                swipeThresholdY = disabledSwipeThreshold
+                // Qiwo: enable vertical swipe so that swipe-up clears the input
+                swipeThresholdY = inputSwipeThreshold
                 onGestureListener = OnGestureListener { view, event ->
                     when (event.type) {
                         GestureType.Move -> {
@@ -191,8 +192,18 @@ abstract class BaseKeyboard(
                             } else false
                         }
                         GestureType.Up -> {
-                            onAction(KeyAction.DeleteSelectionAction(event.totalX))
-                            false
+                            // Qiwo: an upward-dominant swipe clears composition/field.
+                            // totals are threshold-step counts; weigh by their own
+                            // thresholds to compare actual distance
+                            val upPx = -event.totalY * inputSwipeThreshold
+                            val xPx = event.totalX.absoluteValue * selectionSwipeThreshold
+                            if (event.totalY < 0 && upPx > xPx) {
+                                onAction(KeyAction.ClearInputAction)
+                                true
+                            } else {
+                                onAction(KeyAction.DeleteSelectionAction(event.totalX))
+                                false
+                            }
                         }
                         else -> false
                     }
