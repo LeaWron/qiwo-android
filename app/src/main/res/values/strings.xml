@@ -321,4 +321,31 @@
     <string name="keyboard_height_percent_base">Keyboard height percent base</string>
     <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
     <string name="real_size">Real size (Display.getRealSize)</string>
+    <!-- Qiwo sync -->
+    <string name="qiwo_sync_title">WebDAV Sync</string>
+    <string name="qiwo_sync_server">Server</string>
+    <string name="qiwo_sync_server_url">Server URL</string>
+    <string name="qiwo_sync_remote_path">Remote directory</string>
+    <string name="qiwo_sync_username">Username</string>
+    <string name="qiwo_sync_password">Password</string>
+    <string name="qiwo_sync_device_id">Device ID</string>
+    <string name="qiwo_sync_auto">Auto sync</string>
+    <string name="qiwo_sync_auto_summary">Sync every 6 hours when network is available</string>
+    <string name="qiwo_sync_actions">Actions</string>
+    <string name="qiwo_sync_test">Test connection</string>
+    <string name="qiwo_sync_now">Sync now</string>
+    <string name="qiwo_sync_now_summary">Two-way sync with conflict backup</string>
+    <string name="qiwo_sync_push">Push to remote</string>
+    <string name="qiwo_sync_pull">Pull from remote</string>
+    <string name="qiwo_sync_unset">(not set)</string>
+    <string name="qiwo_sync_test_ok">Connection OK: %s</string>
+    <string name="qiwo_sync_test_fail">Connection failed: %s</string>
+    <string name="qiwo_sync_result_ok">Sync finished: %1$d uploaded, %2$d downloaded, %3$d conflicts backed up</string>
+    <string name="qiwo_sync_result_error">Sync error (%2$d): %1$s</string>
+    <string name="qiwo_sync_apply_platform">Apply remote app config</string>
+    <string name="qiwo_sync_apply_platform_summary">Download the mobile app config (theme, layout, clipboard…) uploaded by other devices; requires app restart</string>
+    <string name="qiwo_sync_apply_platform_confirm">This will overwrite local app settings with the remote copy (rime data and device-local options are kept), then restart the app. Continue?</string>
+    <string name="qiwo_sync_apply_platform_done">Applied, restarting…</string>
+    <string name="qiwo_sync_apply_platform_none">No remote app config available or download failed</string>
+    <string name="qiwo_sync_platform_newer_hint">A newer app config exists on remote; apply it from sync settings</string>
 </resources>

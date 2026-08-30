@@ -321,4 +321,31 @@
     <string name="keyboard_height_percent_base">键盘高度百分比</string>
     <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
     <string name="real_size">真实尺寸 (Display.getRealSize)</string>
+    <!-- Qiwo sync -->
+    <string name="qiwo_sync_title">WebDAV 同步</string>
+    <string name="qiwo_sync_server">服务器</string>
+    <string name="qiwo_sync_server_url">服务器地址</string>
+    <string name="qiwo_sync_remote_path">远端目录</string>
+    <string name="qiwo_sync_username">用户名</string>
+    <string name="qiwo_sync_password">密码</string>
+    <string name="qiwo_sync_device_id">设备 ID</string>
+    <string name="qiwo_sync_auto">自动同步</string>
+    <string name="qiwo_sync_auto_summary">有网络时每 6 小时同步一次</string>
+    <string name="qiwo_sync_actions">操作</string>
+    <string name="qiwo_sync_test">测试连接</string>
+    <string name="qiwo_sync_now">立即同步</string>
+    <string name="qiwo_sync_now_summary">双向同步，冲突自动备份</string>
+    <string name="qiwo_sync_push">推送到远端</string>
+    <string name="qiwo_sync_pull">从远端拉取</string>
+    <string name="qiwo_sync_unset">（未设置）</string>
+    <string name="qiwo_sync_test_ok">连接正常：%s</string>
+    <string name="qiwo_sync_test_fail">连接失败：%s</string>
+    <string name="qiwo_sync_result_ok">同步完成：上传 %1$d，下载 %2$d，冲突备份 %3$d</string>
+    <string name="qiwo_sync_result_error">同步出错（%2$d 项）：%1$s</string>
+    <string name="qiwo_sync_apply_platform">应用远端应用配置</string>
+    <string name="qiwo_sync_apply_platform_summary">下载其他设备上传的应用配置（主题、布局、剪贴板等），需重启应用</string>
+    <string name="qiwo_sync_apply_platform_confirm">将用远端副本覆盖本机应用设置（Rime 数据与本机专属选项保留），随后重启应用。继续？</string>
+    <string name="qiwo_sync_apply_platform_done">已应用，即将重启…</string>
+    <string name="qiwo_sync_apply_platform_none">远端暂无应用配置或下载失败</string>
+    <string name="qiwo_sync_platform_newer_hint">远端有更新的应用配置，可在同步设置中应用</string>
 </resources>

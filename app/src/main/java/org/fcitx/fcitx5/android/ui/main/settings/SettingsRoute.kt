@@ -86,6 +86,11 @@ sealed class SettingsRoute : Parcelable {
     @Serializable
     data object Advanced : SettingsRoute()
 
+    /* ========== Qiwo ========== */
+
+    @Serializable
+    data object QiwoSync : SettingsRoute()
+
     @Serializable
     data object Developer : SettingsRoute()
 
@@ -224,6 +229,9 @@ sealed class SettingsRoute : Parcelable {
             }
             fragment<AdvancedSettingsFragment, Advanced> {
                 label = ctx.getString(R.string.advanced)
+            }
+            fragment<QiwoSyncFragment, QiwoSync> {
+                label = ctx.getString(R.string.qiwo_sync_title)
             }
             fragment<DeveloperFragment, Developer> {
                 label = ctx.getString(R.string.developer)

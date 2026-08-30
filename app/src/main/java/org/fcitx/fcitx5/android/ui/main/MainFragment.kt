@@ -120,6 +120,13 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.Advanced
                 )
             }
+            addCategory("Qiwo") {
+                addDestinationPreference(
+                    R.string.qiwo_sync_title,
+                    R.drawable.ic_baseline_sync_24,
+                    SettingsRoute.QiwoSync
+                )
+            }
         }
     }
 }
