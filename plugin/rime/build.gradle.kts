@@ -11,7 +11,7 @@ android {
     namespace = "org.fcitx.fcitx5.android.plugin.rime"
 
     defaultConfig {
-        applicationId = "org.fcitx.fcitx5.android.plugin.rime"
+        applicationId = "com.qiwo.inputmethod.plugin.rime"
 
         @Suppress("UnstableApiUsage")
         externalNativeBuild {

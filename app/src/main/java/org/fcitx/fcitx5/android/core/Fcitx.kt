@@ -447,6 +447,34 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             """.trimIndent()
             )
             with(FcitxApplication.getInstance().directBootAwareContext) {
+                // Qiwo: seed the default input method group (english + rime) before
+                // the first fcitx startup, so the locale-based default (libime
+                // pinyin) never appears
+                runCatching {
+                    val configDir = java.io.File(getExternalFilesDir(null) ?: filesDir, "config")
+                    val profile = java.io.File(configDir, "profile")
+                    if (!profile.exists()) {
+                        configDir.mkdirs()
+                        profile.writeText(
+                            """
+                            [Groups/0]
+                            Name=默认
+                            Default Layout=us
+                            DefaultIM=rime
+
+                            [Groups/0/Items/0]
+                            Name=keyboard-us
+
+                            [Groups/0/Items/1]
+                            Name=rime
+
+                            [GroupOrder]
+                            0=默认
+
+                            """.trimIndent()
+                        )
+                    }
+                }
                 startupFcitx(
                     locale,
                     dataDir,
