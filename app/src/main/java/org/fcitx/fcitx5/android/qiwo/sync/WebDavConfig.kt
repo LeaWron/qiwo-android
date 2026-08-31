@@ -7,8 +7,17 @@ package org.fcitx.fcitx5.android.qiwo.sync
 import java.io.File
 
 /**
- * WebDAV 设置，存于 rime 用户目录 `.qiwo-sync/webdav.ini`，
- * 格式与桌面端（weasel）一致；该目录被同步规则排除，凭据不会上传。
+ * WebDAV 设置，格式与桌面端（weasel）的 `.qiwo-sync/webdav.ini` 一致。
+ *
+ * **存在应用内部存储里，不在 rime 用户目录。** 后者是
+ * `getExternalFilesDir()`，也就是 /sdcard/Android/data/<pkg>/... —— 而
+ * minSdk 是 23，Android 10 以下没有分区存储，任何拿到 READ_EXTERNAL_STORAGE
+ * 的应用都能读到那里的文件（当年文件管理器、相册、清理工具普遍持有该权限），
+ * 而这个文件里有 WebDAV 明文密码。所有版本上它还能被文件管理器和 USB(MTP)
+ * 看到。内部存储只有本应用可读。
+ *
+ * 凭据本来就不会被上传：`.qiwo-sync/` 在 FileSelector 的排除目录里，而且包含
+ * 规则是白名单。挪位置解决的是**本机上被其他应用读走**。
  */
 data class WebDavConfig(
     val serverUrl: String = "",
@@ -25,8 +34,8 @@ data class WebDavConfig(
         get() = if (!isConfigured) null
         else serverUrl.trimEnd('/') + "/" + remotePath.trim('/')
 
-    fun save(rimeUserDir: File) {
-        val file = File(rimeUserDir, SyncConstants.WEBDAV_INI)
+    fun save(configDir: File) {
+        val file = File(configDir, SyncConstants.WEBDAV_INI)
         file.parentFile?.mkdirs()
         file.writeText(
             buildString {
@@ -42,9 +51,29 @@ data class WebDavConfig(
     }
 
     companion object {
-        fun load(rimeUserDir: File): WebDavConfig {
-            val file = File(rimeUserDir, SyncConstants.WEBDAV_INI)
+        /**
+         * @param configDir 内部存储里的配置目录
+         * @param legacyDir 旧位置（rime 用户目录，外部存储）。传入时做一次性
+         *   迁移：读出来、写进 [configDir]、**删掉旧文件**。只停止写入是不够的，
+         *   旧的明文密码会一直留在外部存储上。
+         */
+        fun load(configDir: File, legacyDir: File? = null): WebDavConfig {
+            val file = File(configDir, SyncConstants.WEBDAV_INI)
+            if (!file.exists() && legacyDir != null) {
+                val legacy = File(legacyDir, SyncConstants.WEBDAV_INI)
+                if (legacy.isFile) {
+                    val migrated = parse(legacy)
+                    migrated.save(configDir)
+                    // 迁移的意义就在这一步：删掉外部存储上那份明文。
+                    legacy.delete()
+                    return migrated
+                }
+            }
             if (!file.exists()) return WebDavConfig()
+            return parse(file)
+        }
+
+        private fun parse(file: File): WebDavConfig {
             val map = mutableMapOf<String, String>()
             runCatching {
                 file.readLines().forEach { raw ->

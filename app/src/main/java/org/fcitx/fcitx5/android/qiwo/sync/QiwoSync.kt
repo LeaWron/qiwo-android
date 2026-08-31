@@ -53,11 +53,22 @@ object QiwoSync {
         return trimmed.ifEmpty { "unknown" }
     }
 
-    fun loadConfig(): WebDavConfig = WebDavConfig.load(rimeUserDir).let {
-        if (it.deviceId.isBlank()) it.copy(deviceId = defaultDeviceId()) else it
-    }
+    /**
+     * 凭据的存放位置——内部存储，**不是** [rimeUserDir]。
+     *
+     * rimeUserDir 在外部存储是有意的（用户要能自己改 Rime 配置文件），但
+     * webdav.ini 里有明文密码：minSdk 23，Android 10 以下任何拿到
+     * READ_EXTERNAL_STORAGE 的应用都能读走它。内部存储只有本应用可读。
+     */
+    private val configDir: File
+        get() = appContext.filesDir
 
-    fun saveConfig(config: WebDavConfig) = config.save(rimeUserDir)
+    fun loadConfig(): WebDavConfig =
+        WebDavConfig.load(configDir, legacyDir = rimeUserDir).let {
+            if (it.deviceId.isBlank()) it.copy(deviceId = defaultDeviceId()) else it
+        }
+
+    fun saveConfig(config: WebDavConfig) = config.save(configDir)
 
     suspend fun probe(config: WebDavConfig): Pair<Boolean, String> {
         val url = config.remoteUrl ?: return false to "未配置服务器地址"
