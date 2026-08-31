@@ -75,13 +75,35 @@ class WebDavClient(
                     conn.disconnect()
                     return@withContext false
                 }
-                conn.inputStream.use { input ->
+                // 只在响应体未被透明解压时才有可比性：Android 的实现在自己解 gzip
+                // 时会同时抹掉 Content-Encoding 与 Content-Length（于是 declared
+                // 为 -1），但若将来有人在 openConnection 里手写 Accept-Encoding，
+                // declared 会是压缩后的长度，跟落盘字节数对不上。多这一个条件，
+                // 免得那天全部下载都被判成截断。
+                val declared = if (conn.getHeaderField("Content-Encoding") == null) {
+                    conn.contentLengthLong
+                } else {
+                    -1L
+                }
+                val written = conn.inputStream.use { input ->
                     FileOutputStream(staging).use { output ->
-                        input.copyTo(output)
+                        val n = input.copyTo(output)
                         output.fd.sync()
+                        n
                     }
                 }
                 conn.disconnect()
+                // HttpURLConnection 在服务端提前断开时**不保证**抛异常——同一份
+                // Temurin 17 在 Linux 上静默返回 EOF、在 Windows 上抛，
+                // 所以不能靠 catch 兜住截断的响应。不显式比对就会把半截文件
+                // rename 到位，盖掉本来完好的 default.custom.yaml 或词典快照。
+                // qiwo-sync-core 那边是 hyper 对定长 body 强制校验（提前关闭时
+                // resp.chunk() 直接返回 IncompleteMessage），这里手工补齐同样的保证。
+                if (declared >= 0 && written != declared) {
+                    staging.delete()
+                    Timber.w("webdav get $remotePath truncated: $written/$declared bytes")
+                    return@withContext false
+                }
                 if (!staging.renameTo(localFile)) {
                     // Android 上目标已存在时 renameTo 可能失败，先删再重试。
                     localFile.delete()
