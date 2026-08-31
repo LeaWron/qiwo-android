@@ -56,8 +56,13 @@ set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/qiwo-rime-data")
 # LICENSE, README.md and QIWO-CHANGES.md are shipped on purpose: the data is
 # GPL-3.0, so the license text (GPL-3 §4) and the statement of modifications
 # (§5a) must travel with every distributed copy. They total ~50KB.
+#
+# .github/ 与 tools/ 是数据仓自己的 CI 与校验脚本，不是运行时数据——没有这两条
+# EXCLUDE 就会随 assets 一起打进 APK。
 install(DIRECTORY "${FROST_DIR}/"
         DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data"
         COMPONENT config
         PATTERN ".git*" EXCLUDE
+        PATTERN ".github" EXCLUDE
+        PATTERN "tools" EXCLUDE
         )
