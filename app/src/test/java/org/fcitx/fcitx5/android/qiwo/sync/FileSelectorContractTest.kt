@@ -24,6 +24,33 @@ class FileSelectorContractTest {
 
     private val fixture = "/qiwo/sync/file_selector_cases.jsonl"
 
+    /**
+     * 用例文件按 LF 归一化后的 SHA-256。
+     *
+     * qiwo-sync-core 的 `tests/file_selector_contract.rs` 断言同一个常量。
+     * 只改一边，另一个仓库下次构建就会红——这正是目的：两份副本必须一起动。
+     */
+    private val casesSha256 =
+        "bbaaa8a30b0a1d1d9844b8c3b29003ddbef0708c58203f2cfe45eaa7cf757da6"
+
+    @Test
+    fun sharedContractFileIsUnchangedOnBothSides() {
+        val bytes = javaClass.getResourceAsStream(fixture)?.readBytes()
+            ?: Assert.fail("缺少契约用例文件 $fixture").let { return }
+        val normalized = String(bytes, Charsets.UTF_8).replace("\r\n", "\n")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(normalized.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+        Assert.assertEquals(
+            "契约用例文件已变更。请把 qiwo-sync-core 的 " +
+                "qiwo-sync/tests/fixtures/file_selector_cases.jsonl 同步过来，" +
+                "并在两个仓库里同时更新 casesSha256。",
+            casesSha256,
+            digest
+        )
+    }
+
     @Test
     fun fileSelectorMatchesTheSharedContract() {
         val raw = javaClass.getResourceAsStream(fixture)
