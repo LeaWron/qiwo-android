@@ -12,6 +12,7 @@ import androidx.annotation.DrawableRes
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.children
 import androidx.core.view.updateLayoutParams
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.KeyStates
@@ -66,6 +67,8 @@ abstract class BaseKeyboard(
     private val vivoKeypressWorkaround by prefs.advanced.vivoKeypressWorkaround
 
     private val hapticOnRepeat by prefs.keyboard.hapticOnRepeat
+    private val backspaceSwipeClear by prefs.keyboard.backspaceSwipeClear
+    private val backspaceSwipeClearDelay by prefs.keyboard.backspaceSwipeClearDelay
 
     var popupActionListener: PopupActionListener? = null
 
@@ -181,23 +184,57 @@ abstract class BaseKeyboard(
                 swipeThresholdX = selectionSwipeThreshold
                 // Qiwo: enable vertical swipe so that swipe-up clears the input
                 swipeThresholdY = inputSwipeThreshold
+                // Qiwo 上滑清空：显式 affordance——纯上滑并按住超过设定延迟后
+                // 弹出「清空」预览进入武装态，松手才清空；滑回原位可反悔
+                var bsDownTime = 0L
+                var bsClearArmed = false
                 onGestureListener = OnGestureListener { view, event ->
                     when (event.type) {
+                        GestureType.Down -> {
+                            bsDownTime = android.os.SystemClock.uptimeMillis()
+                            bsClearArmed = false
+                            false
+                        }
                         GestureType.Move -> {
                             val count = event.countX
                             if (count != 0) {
+                                // 横滑选择中禁用清空武装
+                                if (bsClearArmed) {
+                                    bsClearArmed = false
+                                    onPopupAction(PopupAction.DismissAction(view.id))
+                                }
                                 onAction(KeyAction.MoveSelectionAction(count))
                                 if (hapticOnRepeat) InputFeedbacks.hapticFeedback(view)
                                 true
-                            } else false
+                            } else {
+                                val pureUp = event.totalY < 0 && event.totalX == 0
+                                val delayOk = android.os.SystemClock.uptimeMillis() -
+                                    bsDownTime >= backspaceSwipeClearDelay
+                                if (backspaceSwipeClear && pureUp && delayOk) {
+                                    if (!bsClearArmed) {
+                                        bsClearArmed = true
+                                        view as KeyView
+                                        onPopupAction(
+                                            PopupAction.PreviewAction(
+                                                view.id,
+                                                view.context.getString(R.string.qiwo_clear_input),
+                                                view.bounds
+                                            )
+                                        )
+                                        InputFeedbacks.hapticFeedback(view)
+                                    }
+                                } else if (bsClearArmed && event.totalY >= 0) {
+                                    // 滑回 = 反悔
+                                    bsClearArmed = false
+                                    onPopupAction(PopupAction.DismissAction(view.id))
+                                }
+                                false
+                            }
                         }
                         GestureType.Up -> {
-                            // Qiwo: an upward-dominant swipe clears composition/field.
-                            // totals are threshold-step counts; weigh by their own
-                            // thresholds to compare actual distance
-                            val upPx = -event.totalY * inputSwipeThreshold
-                            val xPx = event.totalX.absoluteValue * selectionSwipeThreshold
-                            if (event.totalY < 0 && upPx > xPx) {
+                            if (bsClearArmed) {
+                                bsClearArmed = false
+                                onPopupAction(PopupAction.DismissAction(view.id))
                                 onAction(KeyAction.ClearInputAction)
                                 true
                             } else {
@@ -205,7 +242,6 @@ abstract class BaseKeyboard(
                                 false
                             }
                         }
-                        else -> false
                     }
                 }
             }
