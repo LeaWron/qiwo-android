@@ -51,6 +51,63 @@ class FileSelectorContractTest {
         )
     }
 
+    private val deviceIdFixture = "/qiwo/sync/device_id_cases.jsonl"
+
+    /** 见 [casesSha256]；qiwo-sync-core 的 DEVICE_ID_CASES_SHA256 断言同一个值。 */
+    private val deviceIdCasesSha256 =
+        "5471a6d4bb96916d62d21cabb644ff965a61afa883e82bd0621d50b13b15e562"
+
+    private fun readFixture(name: String): String =
+        javaClass.getResourceAsStream(name)?.bufferedReader()?.readText()
+            ?: throw AssertionError("缺少契约用例文件 $name")
+
+    private fun sha256Lf(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.replace("\r\n", "\n").toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /**
+     * 设备标识会成为 sync/<id>/ 目录名、WebDAV 路径的一段，以及
+     * installation.yaml 里 installation_id 的值。两端算法必须完全一致，
+     * 否则同一个设备名在桌面和 Android 上会分裂成两个快照目录。
+     */
+    @Test
+    fun safeDeviceIdMatchesTheSharedContract() {
+        val failures = mutableListOf<String>()
+        var checked = 0
+
+        readFixture(deviceIdFixture).lineSequence().forEachIndexed { index, line ->
+            if (line.isBlank()) return@forEachIndexed
+            val case = Json.parseToJsonElement(line).jsonObject
+            val input = case.getValue("input").jsonPrimitive.content
+            val expected = case.getValue("expected").jsonPrimitive.content
+            val why = case["why"]?.jsonPrimitive?.content.orEmpty()
+
+            checked++
+            val actual = QiwoSync.safeDeviceId(input)
+            if (actual != expected) {
+                failures += "第 ${index + 1} 行: \"$input\" -> \"$actual\"，应为 \"$expected\"（$why）"
+            }
+        }
+
+        Assert.assertTrue("契约用例文件为空", checked > 0)
+        Assert.assertTrue(
+            "$checked 条设备标识用例中有 ${failures.size} 条不符：\n" + failures.joinToString("\n"),
+            failures.isEmpty()
+        )
+    }
+
+    @Test
+    fun deviceIdContractFileIsUnchangedOnBothSides() {
+        Assert.assertEquals(
+            "设备标识契约用例已变更。请把 qiwo-sync-core 的 " +
+                "qiwo-sync/tests/fixtures/device_id_cases.jsonl 同步过来，" +
+                "并在两个仓库里同时更新 deviceIdCasesSha256。",
+            deviceIdCasesSha256,
+            sha256Lf(readFixture(deviceIdFixture))
+        )
+    }
+
     @Test
     fun fileSelectorMatchesTheSharedContract() {
         val raw = javaClass.getResourceAsStream(fixture)

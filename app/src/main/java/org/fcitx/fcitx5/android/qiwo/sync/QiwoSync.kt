@@ -22,9 +22,35 @@ object QiwoSync {
     val rimeUserDir: File
         get() = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "data/rime")
 
-    fun defaultDeviceId(): String {
-        val model = Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-        return "android-${model.ifEmpty { "device" }}"
+    fun defaultDeviceId(): String =
+        safeDeviceId("android-${Build.MODEL.ifBlank { "device" }}")
+
+    /**
+     * 把配置的设备标识规范成在所有落点都安全的形式。
+     *
+     * 它不只是个标签：会成为 `sync/` 下的目录名、WebDAV 路径的一段，以及
+     * `installation.yaml` 里 `installation_id: "..."` 双引号标量的内容。
+     * 此前这里完全没有净化，设置页那个自由文本框里打个引号就会写出
+     * `installation_id: "my"device"` —— 非法 YAML，Rime 部署直接失败且没有
+     * 任何线索；换行更糟，会往文件里注入额外的行。
+     *
+     * 与 qiwo-sync-core 的 `installation::safe_device_id` **逐条对应**，
+     * 由 `device_id_cases.jsonl` 固定。两边必须一起改，否则同一个设备名在
+     * 桌面和 Android 上会算出不同的 `sync/<id>/` 目录。
+     */
+    fun safeDeviceId(deviceId: String): String {
+        val out = StringBuilder(deviceId.length)
+        for (ch in deviceId) {
+            val mapped = ch.lowercaseChar().let {
+                if (it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' || it == '-') it
+                else '-'
+            }
+            // 折叠连续的替换字符
+            if (mapped == '-' && out.isNotEmpty() && out.last() == '-') continue
+            out.append(mapped)
+        }
+        val trimmed = out.toString().trim('-')
+        return trimmed.ifEmpty { "unknown" }
     }
 
     fun loadConfig(): WebDavConfig = WebDavConfig.load(rimeUserDir).let {
@@ -102,19 +128,35 @@ object QiwoSync {
                     config.username.takeIf { it.isNotBlank() },
                     config.password.takeIf { it.isNotBlank() }
                 )
-                val newer = runCatching { PlatformSync.hasNewerRemote(webDav) }.getOrNull()
-                summary = if (newer != null) {
-                    summary.copy(
+                // 「远端更新」和「查不出来」必须分开：原来两者都是 null，出错时
+                // 会落进 else 去 push，把别的设备刚推上去的更新配置覆盖掉——
+                // LWW 保护在最需要它的时候（网络/服务端异常）恰好失效。
+                // 查不出来就不推，宁可这一轮不同步。
+                val newer = runCatching { PlatformSync.hasNewerRemote(webDav) }
+                summary = when {
+                    newer.isFailure -> {
+                        Timber.w(newer.exceptionOrNull(), "platform meta check failed")
+                        summary.copy(
+                            messages = summary.messages +
+                                "platform config check failed, upload skipped"
+                        )
+                    }
+
+                    newer.getOrNull() != null -> summary.copy(
                         messages = summary.messages +
                             appContext.getString(
                                 org.fcitx.fcitx5.android.R.string.qiwo_sync_platform_newer_hint
                             )
                     )
-                } else {
-                    val ok = runCatching { PlatformSync.push(webDav, config.deviceId) }
-                        .getOrDefault(false)
-                    if (ok) summary
-                    else summary.copy(messages = summary.messages + "platform config upload skipped")
+
+                    else -> {
+                        val ok = runCatching { PlatformSync.push(webDav, config.deviceId) }
+                            .getOrDefault(false)
+                        if (ok) summary
+                        else summary.copy(
+                            messages = summary.messages + "platform config upload skipped"
+                        )
+                    }
                 }
             }
 
@@ -138,24 +180,27 @@ object QiwoSync {
      */
     private fun ensureInstallationId(deviceId: String): Boolean {
         if (deviceId.isBlank()) return false
+        // 净化后再写入：原样拼接会让引号/换行破坏 installation.yaml
+        val safeId = safeDeviceId(deviceId)
         return runCatching {
             val file = File(rimeUserDir, "installation.yaml")
             val lines = if (file.exists()) file.readLines().toMutableList() else mutableListOf()
-            val idLine = "installation_id: \"$deviceId\""
+            val idLine = "installation_id: \"$safeId\""
             val idx = lines.indexOfFirst { it.trimStart().startsWith("installation_id:") }
             val oldId = if (idx >= 0) {
                 lines[idx].substringAfter(':').trim().trim('"', '\'')
             } else null
-            if (oldId == deviceId) return false
+            if (oldId == safeId) return false
             if (idx >= 0) lines[idx] = idLine else lines.add(idLine)
             file.parentFile?.mkdirs()
             file.writeText(lines.joinToString("\n", postfix = "\n"))
-            if (!oldId.isNullOrBlank()) migrateSyncDir(oldId, deviceId)
+            if (!oldId.isNullOrBlank()) migrateSyncDir(safeDeviceId(oldId), safeId)
             true
         }.onFailure { Timber.w(it, "ensureInstallationId failed") }.getOrDefault(false)
     }
 
     private fun migrateSyncDir(oldId: String, newId: String) {
+        if (oldId == newId) return
         val oldDir = File(rimeUserDir, "sync/$oldId")
         if (!oldDir.isDirectory) return
         val newDir = File(rimeUserDir, "sync/$newId")
