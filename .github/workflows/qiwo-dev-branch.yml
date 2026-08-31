@@ -1,0 +1,88 @@
+# Qiwo 新增：dev 分支的轻量验证。
+#
+# 上游的 pull_request.yml 是 ubuntu + macos-15-intel + macos-26 + windows-2025
+# 四 OS 矩阵，且只在 PR 上触发。在私有仓里 macOS 按 10 倍、Windows 按 2 倍计费，
+# 跑一次矩阵就是几百计费分钟，会直接把免费额度打穿（额度耗尽的表现是 runner
+# 干脆不分配，qiwo-mac 已经踩过）。
+#
+# 所以这里只留 ubuntu 一个 OS，改成 push 触发（dev 分支不用先开 PR），
+# 并补上上游矩阵里缺失的单元测试——上游只 assemble，从不跑 test。
+#
+# 这是 Qiwo 新增文件，不改上游 workflow，rebase 时不会冲突。
+
+name: Qiwo Dev Branch
+
+on:
+  push:
+    branches:
+      - 'dev/**'
+      - 'feat/**'
+      - 'fix/**'
+  workflow_dispatch:
+
+concurrency:
+  # 同一分支连续推送时取消上一次，避免排队烧分钟
+  group: qiwo-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch source code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android environment
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK
+        run: sdkmanager --install "cmake;3.31.6"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y extra-cmake-modules gettext
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # 默认只在默认分支写缓存，dev 分支会一直冷启动；打开写入后
+          # 同一分支的后续推送能命中上一次的依赖与构建缓存。
+          cache-read-only: false
+
+      # NDK 原生构建（librime / boost / opencc）不进 Gradle 依赖缓存，
+      # 单独缓存 CMake 的 .cxx 中间产物，命中时省掉整轮 C++ 编译。
+      - name: Cache native build
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/.cxx
+            lib/*/.cxx
+            plugin/*/.cxx
+          key: qiwo-cxx-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
+          restore-keys: |
+            qiwo-cxx-${{ runner.os }}-
+
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build Release APK
+        run: |
+          ./gradlew :app:assembleRelease
+          ./gradlew :assembleReleasePlugins
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: qiwo-app-${{ github.sha }}
+          path: app/build/outputs/apk/release/
+          retention-days: 14
