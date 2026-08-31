@@ -40,17 +40,17 @@ set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
 set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
 add_subdirectory("${RIME_PLUGIN_SRC}/fcitx5-rime" fcitx5-rime)
 
-# Qiwo: ship rime-frost as the shared rime data (product schema set),
-# instead of the upstream plugin's luna-pinyin base data. Installed with
-# COMPONENT config so that the app's fcitxComponent includeLibs mechanism
-# picks it up. Excludes: dictionary-making raw materials (others/, ~103MB),
-# the unused tencent dict, and repo metadata.
-set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/rime-frost")
+# Qiwo: ship qiwo-rime-data (rime-frost 的 Qiwo 修改版：内置默认开关、
+# corrector 共享目录修复、fluid_editor、已裁剪 others/ 与腾讯词库) as the
+# shared rime data. Installed with COMPONENT config so that the app's
+# fcitxComponent includeLibs mechanism picks it up.
+set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/qiwo-rime-data")
+if(NOT EXISTS "${FROST_DIR}/rime_frost.schema.yaml")
+    message(FATAL_ERROR "qiwo-rime-data submodule is missing or empty: ${FROST_DIR}")
+endif()
 install(DIRECTORY "${FROST_DIR}/"
         DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data"
         COMPONENT config
         PATTERN ".git*" EXCLUDE
-        PATTERN "others" EXCLUDE
-        PATTERN "tencent.dict.yaml" EXCLUDE
         PATTERN "README.md" EXCLUDE
         )
