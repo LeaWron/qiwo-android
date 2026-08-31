@@ -5,6 +5,11 @@
 package org.fcitx.fcitx5.android.qiwo.sync
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -12,6 +17,13 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+
+/**
+ * 同时在途的传输数上限，与 qiwo-sync-core 的 TRANSFER_CONCURRENCY 取值一致。
+ * 取 4 是因为不少 WebDAV 主机（尤其 Nextcloud）在更高并发下会限流或 503，
+ * 而这里要赚的是隐藏往返延迟，四路已经够。
+ */
+private const val TRANSFER_CONCURRENCY = 4
 
 /**
  * WebDAV push/pull/sync 引擎，语义与 qiwo-sync-core 的 SyncEngine 对齐：
@@ -41,15 +53,11 @@ class SyncEngine {
         var uploaded = 0
         val errors = mutableListOf<String>()
 
-        for ((path, _) in localFiles.entries.sortedBy { it.key }) {
-            if (!request.dryRun) {
-                val ok = webDav.putFileAsync(path, File(request.rimeUserDir, path))
-                if (!ok) {
-                    errors.add("upload failed: $path")
-                    continue
-                }
-            }
-            uploaded++
+        val plan = localFiles.keys.sorted().map { TransferAction.Upload(it) }
+        val outcomes = executePlan(request, webDav, plan)
+        for (action in plan) {
+            if (outcomes[action.path] == true) uploaded++
+            else errors.add("upload failed: ${action.path}")
         }
 
         val manifest = createManifest(request, localFiles)
@@ -73,19 +81,14 @@ class SyncEngine {
         var skipped = 0
         val errors = mutableListOf<String>()
 
-        for ((path, _) in remoteManifest.files.entries.sortedBy { it.key }) {
-            if (!FileSelector.shouldSync(path)) {
-                skipped++
-                continue
-            }
-            if (!request.dryRun) {
-                val ok = webDav.getFileAsync(path, File(request.rimeUserDir, path))
-                if (!ok) {
-                    errors.add("download failed: $path")
-                    continue
-                }
-            }
-            downloaded++
+        val plan = remoteManifest.files.keys.sorted()
+            .filter { FileSelector.shouldSync(it) }
+            .map { TransferAction.Download(it) }
+        skipped += remoteManifest.files.size - plan.size
+        val outcomes = executePlan(request, webDav, plan)
+        for (action in plan) {
+            if (outcomes[action.path] == true) downloaded++
+            else errors.add("download failed: ${action.path}")
         }
 
         if (!request.dryRun) {
@@ -116,6 +119,7 @@ class SyncEngine {
         val messages = mutableListOf<String>()
 
         val allPaths = (localFiles.keys + remoteManifest.files.keys).distinct().sorted()
+        val plan = mutableListOf<TransferAction>()
 
         for (path in allPaths) {
             if (!FileSelector.shouldSync(path)) {
@@ -135,49 +139,58 @@ class SyncEngine {
             val remoteChanged = remoteEntry != null &&
                 (previousEntry == null || remoteEntry.sha256 != previousEntry.sha256)
 
-            suspend fun up(): Boolean {
-                if (request.dryRun) return true
-                return webDav.putFileAsync(path, File(request.rimeUserDir, path))
-                    .also { if (!it) errors.add("upload failed: $path") }
-            }
-
-            suspend fun down(): Boolean {
-                if (request.dryRun) return true
-                return webDav.getFileAsync(path, File(request.rimeUserDir, path))
-                    .also { if (!it) errors.add("download failed: $path") }
-            }
-
-            when {
+            val action = when {
                 localEntry != null && remoteEntry == null ->
-                    if (up()) uploaded++
+                    TransferAction.Upload(path)
 
                 localEntry == null && remoteEntry != null ->
-                    if (down()) downloaded++
+                    TransferAction.Download(path)
 
                 localEntry != null && remoteEntry != null && localChanged && !remoteChanged ->
-                    if (up()) uploaded++
+                    TransferAction.Upload(path)
 
                 localEntry != null && remoteEntry != null && !localChanged && remoteChanged ->
-                    if (down()) downloaded++
+                    TransferAction.Download(path)
 
-                localEntry != null && remoteEntry != null && localChanged && remoteChanged -> {
-                    // 冲突：备份本地，保留远端
-                    if (!request.dryRun) backupLocalFile(request.rimeUserDir, path)
-                    if (down()) {
-                        downloaded++
-                        conflicts++
-                        messages.add("Conflict backed up, remote kept: $path")
-                    }
-                }
+                // 双方都改：备份本地，保留远端
+                localEntry != null && remoteEntry != null && localChanged && remoteChanged ->
+                    TransferAction.ResolveConflict(path)
 
                 localEntry != null && remoteEntry != null ->
                     if (localEntry.lastWriteUtc >= remoteEntry.lastWriteUtc) {
-                        if (up()) uploaded++
+                        TransferAction.Upload(path)
                     } else {
-                        if (down()) downloaded++
+                        TransferAction.Download(path)
                     }
 
-                else -> skipped++
+                else -> null
+            }
+
+            if (action == null) skipped++ else plan.add(action)
+        }
+
+        // 决策与执行分两趟：决策是纯的、有序的，传输随后并发执行。原来每个
+        // 文件一次往返地串行走，而 sync/ 下是每台设备一套词典快照，移动网络
+        // 上光 RTT 就压过传输本身。计数仍按「成功才计」，与原行为一致。
+        val outcomes = executePlan(request, webDav, plan)
+        for (action in plan) {
+            if (outcomes[action.path] != true) {
+                errors.add(
+                    when (action) {
+                        is TransferAction.Upload -> "upload failed: ${action.path}"
+                        else -> "download failed: ${action.path}"
+                    }
+                )
+                continue
+            }
+            when (action) {
+                is TransferAction.Upload -> uploaded++
+                is TransferAction.Download -> downloaded++
+                is TransferAction.ResolveConflict -> {
+                    downloaded++
+                    conflicts++
+                    messages.add("Conflict backed up, remote kept: ${action.path}")
+                }
             }
         }
 
@@ -195,6 +208,57 @@ class SyncEngine {
             conflictsBackedUp = conflicts, skipped = skipped,
             errors = errors, messages = messages
         )
+    }
+
+    // ---- 传输计划 ----
+
+    /** 一条路径的处置。由决策阶段产出，由 [executePlan] 执行。 */
+    private sealed interface TransferAction {
+        val path: String
+
+        data class Upload(override val path: String) : TransferAction
+        data class Download(override val path: String) : TransferAction
+
+        /** 双方都改：先备份本地副本，再取远端的。 */
+        data class ResolveConflict(override val path: String) : TransferAction
+    }
+
+    /**
+     * 以有界并发执行计划，返回 path -> 是否成功。
+     *
+     * 上限与 qiwo-sync-core 的 TRANSFER_CONCURRENCY 一致：不少 WebDAV 主机
+     * （尤其 Nextcloud）在更高并发下会限流或 503，而隐藏 RTT 四路已经够。
+     * 与 Rust 侧不同的是这里不「首错即止」，沿用原有的「收集错误、继续」语义。
+     */
+    private suspend fun executePlan(
+        request: SyncRequest,
+        webDav: WebDavClient,
+        plan: List<TransferAction>
+    ): Map<String, Boolean> {
+        if (request.dryRun) return plan.associate { it.path to true }
+
+        return coroutineScope {
+            val gate = Semaphore(TRANSFER_CONCURRENCY)
+            plan.map { action ->
+                async {
+                    action.path to gate.withPermit {
+                        val target = File(request.rimeUserDir, action.path)
+                        when (action) {
+                            is TransferAction.Upload ->
+                                webDav.putFileAsync(action.path, target)
+
+                            is TransferAction.Download ->
+                                webDav.getFileAsync(action.path, target)
+
+                            is TransferAction.ResolveConflict -> {
+                                backupLocalFile(request.rimeUserDir, action.path)
+                                webDav.getFileAsync(action.path, target)
+                            }
+                        }
+                    }
+                }
+            }.awaitAll().toMap()
+        }
     }
 
     // ---- 辅助 ----
