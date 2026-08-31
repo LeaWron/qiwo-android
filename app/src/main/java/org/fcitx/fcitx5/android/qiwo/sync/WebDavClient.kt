@@ -11,6 +11,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -57,8 +58,16 @@ class WebDavClient(
             }
         }
 
+    /**
+     * 下载到本地文件。
+     *
+     * 先写同级的 `.<name>.qiwo-part` 暂存文件，落盘后再 rename 到位——连接中断
+     * 时不会在 Rime 目录里留下半截的 default.custom.yaml 或词典快照。
+     * 与 qiwo-sync-core 的 WebDavClient::download_file 一致。
+     */
     suspend fun getFileAsync(remotePath: String, localFile: File): Boolean =
         withContext(Dispatchers.IO) {
+            val staging = File(localFile.parentFile, ".${localFile.name}${SyncConstants.STAGING_SUFFIX}")
             try {
                 localFile.parentFile?.mkdirs()
                 val conn = openConnection(url(remotePath), "GET")
@@ -67,29 +76,47 @@ class WebDavClient(
                     return@withContext false
                 }
                 conn.inputStream.use { input ->
-                    FileOutputStream(localFile).use { output -> input.copyTo(output) }
+                    FileOutputStream(staging).use { output ->
+                        input.copyTo(output)
+                        output.fd.sync()
+                    }
                 }
                 conn.disconnect()
+                if (!staging.renameTo(localFile)) {
+                    // Android 上目标已存在时 renameTo 可能失败，先删再重试。
+                    localFile.delete()
+                    if (!staging.renameTo(localFile)) {
+                        staging.delete()
+                        return@withContext false
+                    }
+                }
                 true
             } catch (e: Exception) {
                 Timber.w(e, "webdav get $remotePath failed")
+                staging.delete()
                 false
             }
         }
 
+    /**
+     * 取远端字节。**只有 404 返回 null**，其余失败一律抛异常。
+     *
+     * 此前任何异常和任何非 2xx 都返回 null，调用方（清单读取）把它当成
+     * 「远端还没同步过」——服务器一次 401/500 或移动网络抖一下，就会让所有
+     * 本地文件被判为「仅本地存在」，全量重传并发布一份只含本机文件的清单，
+     * 别的设备传上去而本机没拉过的文件从此在清单里消失。
+     */
     suspend fun getBytesAsync(remotePath: String): ByteArray? = withContext(Dispatchers.IO) {
+        val conn = openConnection(url(remotePath), "GET")
         try {
-            val conn = openConnection(url(remotePath), "GET")
-            if (conn.responseCode !in 200..299) {
-                conn.disconnect()
-                return@withContext null
+            val code = conn.responseCode
+            if (code == 404) return@withContext null
+            if (code !in 200..299) {
+                throw IOException("GET $remotePath failed: HTTP $code")
             }
-            val result = conn.inputStream.use { it.readBytes() }
+            conn.inputStream.use { it.readBytes() }
+        } finally {
             conn.disconnect()
-            result
-        } catch (e: Exception) {
-            Timber.w(e, "webdav getBytes $remotePath failed")
-            null
         }
     }
 

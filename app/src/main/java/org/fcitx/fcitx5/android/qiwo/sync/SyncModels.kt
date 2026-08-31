@@ -66,4 +66,11 @@ object SyncConstants {
     const val BACKUP_DIR = "$STATE_DIR/backups"
     const val REMOTE_MANIFEST = ".qiwo-sync-manifest.json"
     const val WEBDAV_INI = "$STATE_DIR/webdav.ini"
+
+    /** 下载暂存文件后缀，落盘完成后 rename 到位；FileSelector 排除它。 */
+    const val STAGING_SUFFIX = ".qiwo-part"
 }
+
+/** 本地或远端清单损坏——与「不存在」区分开，绝不能静默当成空清单。 */
+class CorruptManifestException(message: String, cause: Throwable? = null) :
+    Exception(message, cause)

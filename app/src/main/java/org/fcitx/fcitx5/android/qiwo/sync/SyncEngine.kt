@@ -238,17 +238,34 @@ class SyncEngine {
         runCatching { file.writeBytes(ManifestSerializer.toJsonBytes(manifest)) }
     }
 
+    /**
+     * 读取上次同步的基线。
+     *
+     * 文件不存在 = 本机首次同步，空基线是正确起点。
+     * 文件损坏 ≠ 空基线：那会让两端内容不同的文件全部判为「双方都改」，
+     * 走冲突分支被远端覆盖。必须报错，让用户决定是否重建基线。
+     * 与 qiwo-sync-core 的 read_local_manifest 一致。
+     */
     private fun readLocalManifest(rimeDir: File): SyncManifest {
         val file = File(rimeDir, SyncConstants.LOCAL_MANIFEST)
         if (!file.exists()) return SyncManifest.Empty
         return runCatching { ManifestSerializer.fromJsonBytes(file.readBytes()) }
-            .getOrElse { SyncManifest.Empty }
+            .getOrElse {
+                throw CorruptManifestException(
+                    "本地同步清单已损坏：${file.absolutePath}——删除它可重建本机基线", it
+                )
+            }
     }
 
+    /** 远端没有清单 = 该远端从未被同步过；清单损坏则报错，理由同上。 */
     private suspend fun readRemoteManifest(webDav: WebDavClient): SyncManifest {
         val bytes = webDav.getBytesAsync(SyncConstants.REMOTE_MANIFEST) ?: return SyncManifest.Empty
         return runCatching { ManifestSerializer.fromJsonBytes(bytes) }
-            .getOrElse { SyncManifest.Empty }
+            .getOrElse {
+                throw CorruptManifestException(
+                    "远端同步清单已损坏：${SyncConstants.REMOTE_MANIFEST}——在服务器上删除它可重新发布", it
+                )
+            }
     }
 
     private fun backupLocalFile(rimeDir: File, relativePath: String) {

@@ -69,16 +69,30 @@ object QiwoSync {
                 }.onFailure { Timber.w(it, "rime pre-sync failed") }
             }
 
-            var summary = SyncEngine().execute(
-                SyncRequest(
-                    deviceId = config.deviceId,
-                    rimeUserDir = rimeUserDir,
-                    remoteUrl = config.remoteUrl,
-                    username = config.username.takeIf { it.isNotBlank() },
-                    password = config.password.takeIf { it.isNotBlank() },
-                    mode = mode
+            // 引擎现在会为「清单损坏」和「远端读取失败」抛异常，而不是把它们
+            // 静默降级成空清单——那会让所有本地文件被判为「仅本地存在」而全量
+            // 重传，并发布一份丢掉其他设备条目的清单。这里转成 errors 上报：
+            // 用户在设置页能看到，SyncWorker 会 Result.retry()，且因为
+            // hasErrors 为真，后续的 platform 层推送不会带着坏状态继续。
+            var summary = try {
+                SyncEngine().execute(
+                    SyncRequest(
+                        deviceId = config.deviceId,
+                        rimeUserDir = rimeUserDir,
+                        remoteUrl = config.remoteUrl,
+                        username = config.username.takeIf { it.isNotBlank() },
+                        password = config.password.takeIf { it.isNotBlank() },
+                        mode = mode
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                Timber.w(e, "sync aborted")
+                SyncSummary(
+                    mode = mode,
+                    deviceId = config.deviceId,
+                    errors = listOf(e.message ?: e.javaClass.simpleName)
+                )
+            }
 
             // platform/android 层：应用配置 zip（LWW）。拉取模式不动它；
             // 远端更新时不覆盖，仅提示到设置页手动应用

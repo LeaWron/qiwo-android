@@ -72,6 +72,12 @@ object PlatformSync {
 
     // ---- 远端元数据 ----
 
+    /**
+     * 读取远端 platform 层元数据。
+     *
+     * `null` 只表示「尚未发布过」——`getBytesAsync` 现在只对 404 返回 null，
+     * 网络或服务端错误会抛出，不会被误读成「远端是空的」。
+     */
     suspend fun remoteMeta(webDav: WebDavClient): RemoteMeta? {
         val bytes = webDav.getBytesAsync(REMOTE_META) ?: return null
         return runCatching {

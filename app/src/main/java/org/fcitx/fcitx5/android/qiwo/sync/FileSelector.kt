@@ -20,7 +20,7 @@ object FileSelector {
     private val includedDirectories = listOf("sync/")
     private val excludedDirectories = listOf(".git/", "${SyncConstants.STATE_DIR}/", "build/")
     // .bin 已覆盖 .table.bin / .reverse.bin；.qiwo-part 是下载中断留下的暂存文件
-    private val excludedExtensions = listOf(".bin", ".qiwo-part")
+    private val excludedExtensions = listOf(".bin", SyncConstants.STAGING_SUFFIX)
     private val excludedSuffixes = listOf(".userdb")
 
     fun shouldSync(relativePath: String): Boolean {
