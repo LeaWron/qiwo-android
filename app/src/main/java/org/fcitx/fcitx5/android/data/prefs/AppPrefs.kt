@@ -171,6 +171,22 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "ms",
             10
         )
+        // Qiwo: 退格上滑清空——显式开关 + 触发延迟（滑上后按住超过该时长
+        // 才显示「清空」并武装，可滑回取消）
+        val backspaceSwipeClear = switch(
+            R.string.qiwo_backspace_clear,
+            "qiwo_backspace_swipe_clear",
+            true
+        )
+        val backspaceSwipeClearDelay = int(
+            R.string.qiwo_backspace_clear_delay,
+            "qiwo_backspace_swipe_clear_delay",
+            200,
+            0,
+            1000,
+            "ms",
+            50
+        )
         val spaceKeyLongPressBehavior = enumList(
             R.string.space_long_press_behavior,
             "space_long_press_behavior",
