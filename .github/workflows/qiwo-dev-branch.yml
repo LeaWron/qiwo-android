@@ -15,6 +15,10 @@ name: Qiwo Dev Branch
 on:
   push:
     branches:
+      # main 是 Qiwo 开发主线（原 dev/qiwo）。不显式列出的话它不匹配下面那些
+      # 通配，往主线推就完全没有 CI——nix.yml / publish.yml 监听的是 master，
+      # 那是纯上游镜像，收不到 Qiwo 的改动。
+      - main
       - 'dev/**'
       - 'feat/**'
       - 'fix/**'

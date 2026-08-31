@@ -8,8 +8,12 @@
 ## 分支策略
 
 - `master`：上游镜像，只做 fast-forward 同步，不含任何 Qiwo 改动
-- `dev/qiwo`：Qiwo 开发主线（默认分支），保持「上游 + 薄补丁」形态，
+- `main`：Qiwo 开发主线（默认分支），保持「上游 + 薄补丁」形态，
   定期 rebase 到新的 master
+
+  原名 `dev/qiwo`，改为 `main` 与其余六仓（qiwo-win / qiwo-lin / qiwo-mac /
+  qiwo-sync-core / qiwo-input-format-core / qiwo-rime-data）一致：
+  `main` 是我们的主线，`master` 是上游的主线。
 
 基线：upstream master `69985025`（2026-08-21）。
 
@@ -18,7 +22,7 @@
 ```sh
 git fetch upstream
 git checkout master && git merge --ff-only upstream/master && git push origin master
-git checkout dev/qiwo && git rebase master
+git checkout main && git rebase master
 ```
 
 ## P1 计划（见 manage docs/04-路线图）
