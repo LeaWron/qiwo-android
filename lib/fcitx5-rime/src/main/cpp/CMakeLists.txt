@@ -40,17 +40,24 @@ set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
 set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
 add_subdirectory("${RIME_PLUGIN_SRC}/fcitx5-rime" fcitx5-rime)
 
-# Qiwo: ship rime-frost as the shared rime data (product schema set),
+# Qiwo: ship qiwo-rime-data as the shared rime data (product schema set),
 # instead of the upstream plugin's luna-pinyin base data. Installed with
 # COMPONENT config so that the app's fcitxComponent includeLibs mechanism
-# picks it up. Excludes: dictionary-making raw materials (others/, ~103MB),
-# the unused tencent dict, and repo metadata.
-set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/rime-frost")
+# picks it up.
+#
+# qiwo-rime-data is the five-platform data repo: rime-frost with the
+# dictionary-making raw materials (others/, ~103MB) and the unused tencent
+# dict already removed, plus the corrector.lua shared-data-dir fallback that
+# upstream is missing. The old per-platform EXCLUDE patterns for those are
+# therefore gone -- the exclusion now lives in the data repo itself, once,
+# instead of being re-stated in every platform's build.
+set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/qiwo-rime-data")
+#
+# LICENSE, README.md and QIWO-CHANGES.md are shipped on purpose: the data is
+# GPL-3.0, so the license text (GPL-3 §4) and the statement of modifications
+# (§5a) must travel with every distributed copy. They total ~50KB.
 install(DIRECTORY "${FROST_DIR}/"
         DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data"
         COMPONENT config
         PATTERN ".git*" EXCLUDE
-        PATTERN "others" EXCLUDE
-        PATTERN "tencent.dict.yaml" EXCLUDE
-        PATTERN "README.md" EXCLUDE
         )

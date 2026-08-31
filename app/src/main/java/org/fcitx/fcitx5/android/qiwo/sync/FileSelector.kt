@@ -4,15 +4,24 @@
  */
 package org.fcitx.fcitx5.android.qiwo.sync
 
-/** 同步文件选择规则，与 qiwo-sync-core 的 FileSelector 严格一致。 */
+/**
+ * 同步文件选择规则，与 qiwo-sync-core 的 `file_selector.rs` 严格一致。
+ * **两处必须同时改**，否则一端上传的文件另一端不认。
+ *
+ * 只同步「个人层」。方案、词典、opencc、lua 随安装包进共享数据目录
+ * （Android 的 usr/share/rime-data），每台设备都一样，同步它们等于往用户
+ * 自托管的 WebDAV 推 ~44MB 可再分发数据，也违背「主词库=分发不同步」。
+ * 用户真正写的东西在 *.custom.yaml、custom_phrase.txt 和 sync/ 快照里。
+ */
 object FileSelector {
 
-    private val includedExact = setOf("custom_phrase.txt", "symbols.yaml")
-    private val includedExtensions = listOf(".custom.yaml", ".schema.yaml", ".dict.yaml")
-    private val includedDirectories = listOf("opencc/", "lua/", "sync/")
+    private val includedExact = setOf("custom_phrase.txt")
+    private val includedExtensions = listOf(".custom.yaml")
+    private val includedDirectories = listOf("sync/")
     private val excludedDirectories = listOf(".git/", "${SyncConstants.STATE_DIR}/", "build/")
-    private val excludedExtensions = listOf(".bin")
-    private val excludedSuffixes = listOf(".table.bin", ".reverse.bin", ".userdb")
+    // .bin 已覆盖 .table.bin / .reverse.bin；.qiwo-part 是下载中断留下的暂存文件
+    private val excludedExtensions = listOf(".bin", ".qiwo-part")
+    private val excludedSuffixes = listOf(".userdb")
 
     fun shouldSync(relativePath: String): Boolean {
         val path = relativePath.replace('\\', '/').trimStart('/')
