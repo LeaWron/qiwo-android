@@ -348,4 +348,7 @@
     <string name="qiwo_sync_apply_platform_done">Applied, restarting…</string>
     <string name="qiwo_sync_apply_platform_none">No remote app config available or download failed</string>
     <string name="qiwo_sync_platform_newer_hint">A newer app config exists on remote; apply it from sync settings</string>
+    <string name="qiwo_backspace_clear">Swipe up backspace to clear</string>
+    <string name="qiwo_backspace_clear_delay">Swipe-clear trigger delay</string>
+    <string name="qiwo_clear_input">Clear</string>
 </resources>

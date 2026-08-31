@@ -57,6 +57,7 @@ import org.fcitx.fcitx5.android.core.ScancodeMapping
 import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.qiwo.input.RimeCaretNavigator
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
@@ -906,12 +907,23 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             val position = newSelStart - composing.start
             // move fcitx cursor when cursor position changed
             if (position != composingText.cursor) {
+                val text = composingText.toString()
+                val cursor = composingText.cursor
                 // cursor in InvokeActionEvent counts by "UTF-8 characters"
                 val codePointPosition = composingText.codePointCountUntil(position)
                 postFcitxJob {
                     if (updateIndex != cursorUpdateIndex) return@postFcitxJob
-                    Timber.d("handleCursorUpdate: move fcitx cursor to $codePointPosition")
-                    moveCursor(codePointPosition)
+                    if (inputMethodEntryCached.uniqueName == "rime") {
+                        // Qiwo: fcitx5-rime 未实现 invokeAction（moveCursor 无效），
+                        // 用音节边界导航移动组合内光标，避免内联点击无响应
+                        Timber.d("handleCursorUpdate: rime caret navigate to $position")
+                        RimeCaretNavigator.begin(
+                            RimeCaretNavigator.Source.Inline, text, cursor, position
+                        ) { k, n -> repeat(n) { sendKey(k) } }
+                    } else {
+                        Timber.d("handleCursorUpdate: move fcitx cursor to $codePointPosition")
+                        moveCursor(codePointPosition)
+                    }
                 }
             }
         } else {
@@ -981,6 +993,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             Timber.d("updateComposingText: composing=$composing")
         }
         composingText = text
+        // Qiwo: 内联光标导航的闭环反馈——组合串每次更新都喂给导航器
+        if (RimeCaretNavigator.isActive(RimeCaretNavigator.Source.Inline)) {
+            val textStr = text.toString()
+            val cursor = text.cursor
+            postFcitxJob {
+                RimeCaretNavigator.onState(
+                    RimeCaretNavigator.Source.Inline, textStr, cursor
+                ) { k, n -> repeat(n) { sendKey(k) } }
+            }
+        }
         ic.endBatchEdit()
     }
 

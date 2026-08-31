@@ -24,6 +24,8 @@ import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.lParams
+import splitties.views.dsl.core.horizontalLayout
+import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.verticalLayout
 
@@ -57,6 +59,25 @@ open class PreeditUi(
 
     private val downView = createTextView()
 
+    /** Qiwo: 编辑模式下的单步光标微调（一步一音节，rime 原生步进）。 */
+    var onNudge: ((direction: Int) -> Unit)? = null
+
+    private fun createNudgeButton(label: String, direction: Int) = textView {
+        text = label
+        textSize = 20f
+        setTextColor(theme.keyTextColor)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(theme.keyPressHighlightColor),
+            null, null
+        )
+        setPadding(ctx.dp(14), ctx.dp(2), ctx.dp(14), ctx.dp(2))
+        visibility = View.GONE
+        setOnClickListener { onNudge?.invoke(direction) }
+    }
+
+    private val nudgePrev = createNudgeButton("◀", -1)
+    private val nudgeNext = createNudgeButton("▶", +1)
+
     var visible = false
         private set
 
@@ -65,6 +86,35 @@ open class PreeditUi(
      * (0..preedit.length). Qiwo: tap-to-move-caret in the preedit area.
      */
     var onPreeditSelectAt: ((Int) -> Unit)? = null
+
+    /** Qiwo: 首次点击进入编辑模式（组合串将被还原为纯拼音后再定位）。 */
+    var onEnterEditMode: (() -> Unit)? = null
+
+    // Qiwo: tap-to-zoom edit mode — the bar is small, enlarge it on first tap
+    // so subsequent caret taps are precise; exits when the preedit empties
+    private var editMode = false
+    private val normalTextSize = 16f
+    private val editTextSize = 26f
+
+    private fun enterEditMode() {
+        if (editMode) return
+        editMode = true
+        upView.textSize = editTextSize
+        downView.textSize = editTextSize
+        upView.setPadding(ctx.dp(4), ctx.dp(6), ctx.dp(4), ctx.dp(6))
+        nudgePrev.visibility = View.VISIBLE
+        nudgeNext.visibility = View.VISIBLE
+    }
+
+    private fun exitEditMode() {
+        if (!editMode) return
+        editMode = false
+        upView.textSize = normalTextSize
+        downView.textSize = normalTextSize
+        upView.setPadding(0, 0, 0, 0)
+        nudgePrev.visibility = View.GONE
+        nudgeNext.visibility = View.GONE
+    }
 
     // rendering state of the last update(), used to map tap position back to preedit index
     private var renderedAuxUpLength = 0
@@ -101,6 +151,13 @@ open class PreeditUi(
 
     private fun handlePreeditTap(view: TextView, x: Float, y: Float) {
         if (renderedPreeditLength <= 0) return
+        if (!editMode) {
+            // 第一次点击：只进入编辑模式（组合串会被还原为纯拼音、切分固定），
+            // 不做定位——还原会改变串结构，此时的点击坐标没有意义
+            enterEditMode()
+            onEnterEditMode?.invoke()
+            return
+        }
         var offset = view.getOffsetForPosition(x, y)
         if (offset < 0) return
         // remove the inline cursor char '|' inserted at renderedCursor
@@ -110,7 +167,17 @@ open class PreeditUi(
     }
 
     override val root: View = verticalLayout {
-        add(upView, lParams())
+        add(horizontalLayout {
+            add(upView, lParams(width = 0, weight = 1f) {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            })
+            add(nudgePrev, lParams {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            })
+            add(nudgeNext, lParams {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            })
+        }, lParams(matchParent))
         add(downView, lParams())
     }
 
@@ -144,6 +211,7 @@ open class PreeditUi(
         renderedPreeditLength = inputPanel.preedit.length
         visible = hasUp || hasDown
         if (!visible) {
+            exitEditMode()
             updateTextView(upView, "", false)
             updateTextView(downView, "", false)
             return

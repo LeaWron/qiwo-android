@@ -348,4 +348,7 @@
     <string name="qiwo_sync_apply_platform_done">已应用，即将重启…</string>
     <string name="qiwo_sync_apply_platform_none">远端暂无应用配置或下载失败</string>
     <string name="qiwo_sync_platform_newer_hint">远端有更新的应用配置，可在同步设置中应用</string>
+    <string name="qiwo_backspace_clear">退格上滑清空</string>
+    <string name="qiwo_backspace_clear_delay">上滑清空触发延迟</string>
+    <string name="qiwo_clear_input">清空</string>
 </resources>

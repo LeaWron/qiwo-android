@@ -45,24 +45,24 @@ add_subdirectory("${RIME_PLUGIN_SRC}/fcitx5-rime" fcitx5-rime)
 # COMPONENT config so that the app's fcitxComponent includeLibs mechanism
 # picks it up.
 #
-# qiwo-rime-data is the five-platform data repo: rime-frost with the
-# dictionary-making raw materials (others/, ~103MB) and the unused tencent
-# dict already removed, plus the corrector.lua shared-data-dir fallback that
-# upstream is missing. The old per-platform EXCLUDE patterns for those are
-# therefore gone -- the exclusion now lives in the data repo itself, once,
-# instead of being re-stated in every platform's build.
+# qiwo-rime-data is the five-platform data repo: rime-frost 的 Qiwo 修改版——
+# 内置默认开关、corrector 的共享目录回退、fluid_editor，并已裁掉造词原料
+# others/（~103MB）与用不上的腾讯词库。那些排除现在只在数据仓里做一次，不再
+# 由每个平台的构建各写一遍。
 set(FROST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../data/qiwo-rime-data")
+if(NOT EXISTS "${FROST_DIR}/rime_frost.schema.yaml")
+    message(FATAL_ERROR "qiwo-rime-data submodule is missing or empty: ${FROST_DIR}")
+endif()
 #
-# LICENSE, README.md and QIWO-CHANGES.md are shipped on purpose: the data is
-# GPL-3.0, so the license text (GPL-3 §4) and the statement of modifications
-# (§5a) must travel with every distributed copy. They total ~50KB.
-#
-# .github/ 与 tools/ 是数据仓自己的 CI 与校验脚本，不是运行时数据——没有这两条
-# EXCLUDE 就会随 assets 一起打进 APK。
+# LICENSE 与 QIWO-CHANGES.md 是有意随分发的：数据是 GPL-3.0，许可证正文（§4）
+# 与改动声明（§5a）必须跟着每一份分发副本走，约 50KB。README.md 不在 GPL 的
+# 要求内，和 .github/、tools/ 一起排除——它们都不是运行时数据，没有这几条
+# EXCLUDE 就会随 assets 打进 APK。
 install(DIRECTORY "${FROST_DIR}/"
         DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data"
         COMPONENT config
         PATTERN ".git*" EXCLUDE
         PATTERN ".github" EXCLUDE
         PATTERN "tools" EXCLUDE
+        PATTERN "README.md" EXCLUDE
         )
