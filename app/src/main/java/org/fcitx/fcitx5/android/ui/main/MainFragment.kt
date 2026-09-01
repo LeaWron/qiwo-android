@@ -66,7 +66,7 @@ class MainFragment : PaddingPreferenceFragment() {
         lifecycleScope.withLoadingDialog(ctx) {
             when (val r = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
                 is UpdateChecker.Result.NewVersion ->
-                    UpdateChecker.showNewVersionDialog(ctx, r)
+                    UpdateChecker.showNewVersionDialog(ctx, lifecycleScope, r)
                 is UpdateChecker.Result.UpToDate ->
                     ctx.toast(getString(R.string.qiwo_update_latest, r.current))
                 is UpdateChecker.Result.Failed ->

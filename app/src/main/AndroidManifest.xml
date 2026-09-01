@@ -16,6 +16,8 @@
     <!-- Qiwo: 仅用于用户自配置的 WebDAV 同步；输入数据不出本机 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Qiwo: 应用内更新——下载新版 APK 后调起系统安装器（非静默安装） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
     <queries tools:node="removeAll" />
@@ -158,6 +160,17 @@
             <intent-filter>
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
+        </provider>
+
+        <!-- Qiwo: 应用内更新下载的 APK 经 FileProvider 递给系统安装器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/qiwo_update_paths" />
         </provider>
 
         <!-- remove unneeded components from com.canhub.cropper -->

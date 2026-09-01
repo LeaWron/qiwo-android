@@ -1,23 +1,43 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * Qiwo: 应用内更新检查（决策 D13）。查询 qiwo-releases 公开仓的 GitHub API，
- * 按 tag 前缀 android-v 过滤本端通道，发现新版只提示跳转浏览器下载，
- * 不做静默安装（守住 D6 分发从简边界）。
+ * 按 tag 前缀 android-v 过滤本端通道；发现新版可应用内下载 APK 并调起
+ * 系统安装器（用户仍需在系统界面确认，不做静默安装——守住 D6 从简边界）。
  */
 package org.fcitx.fcitx5.android.qiwo.update
 
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.FileProvider
+import androidx.lifecycle.LifecycleCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.utils.toast
 import org.json.JSONArray
+import splitties.dimensions.dp
+import splitties.views.dsl.core.add
+import splitties.views.dsl.core.horizontalMargin
+import splitties.views.dsl.core.lParams
+import splitties.views.dsl.core.matchParent
+import splitties.views.dsl.core.styles.AndroidStyles
+import splitties.views.dsl.core.textView
+import splitties.views.dsl.core.verticalLayout
+import splitties.views.dsl.core.verticalMargin
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 object UpdateChecker {
 
@@ -26,7 +46,18 @@ object UpdateChecker {
     private const val TAG_PREFIX = "android-v"
 
     sealed class Result {
-        data class NewVersion(val version: String, val url: String) : Result()
+        /**
+         * [apkUrl]/[apkSize]/[apkSha256] 来自 release 的 .apk 资产；
+         * 资产缺失时 [apkUrl] 为 null，界面退化为跳转 [url]（发布页）。
+         */
+        data class NewVersion(
+            val version: String,
+            val url: String,
+            val apkUrl: String?,
+            val apkSize: Long,
+            val apkSha256: String?
+        ) : Result()
+
         data class UpToDate(val current: String) : Result()
         data class Failed(val message: String) : Result()
     }
@@ -61,9 +92,8 @@ object UpdateChecker {
             return@withContext Result.Failed(e.message ?: e.javaClass.simpleName)
         }
         try {
+            var best: Result.NewVersion? = null
             var bestVer: Ver? = null
-            var bestName = ""
-            var bestUrl = ""
             val arr = JSONArray(body)
             for (i in 0 until arr.length()) {
                 val rel = arr.getJSONObject(i)
@@ -72,15 +102,35 @@ object UpdateChecker {
                 if (!tag.startsWith(TAG_PREFIX)) continue
                 val name = tag.removePrefix(TAG_PREFIX)
                 val ver = parseVersion(name) ?: continue
-                if (bestVer == null || ver > bestVer) {
-                    bestVer = ver
-                    bestName = name
-                    bestUrl = rel.optString("html_url")
+                if (bestVer != null && ver <= bestVer) continue
+                // 取 .apk 资产做应用内下载；digest 形如 "sha256:<hex>"
+                var apkUrl: String? = null
+                var apkSize = 0L
+                var apkSha256: String? = null
+                val assets = rel.optJSONArray("assets")
+                if (assets != null) {
+                    for (j in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(j)
+                        if (!asset.optString("name").endsWith(".apk")) continue
+                        apkUrl = asset.optString("browser_download_url").ifEmpty { null }
+                        apkSize = asset.optLong("size")
+                        apkSha256 = asset.optString("digest")
+                            .substringAfter("sha256:", "").ifEmpty { null }
+                        break
+                    }
                 }
+                bestVer = ver
+                best = Result.NewVersion(
+                    version = name,
+                    url = rel.optString("html_url"),
+                    apkUrl = apkUrl,
+                    apkSize = apkSize,
+                    apkSha256 = apkSha256
+                )
             }
             when {
-                bestVer == null -> Result.UpToDate(currentVersionName)
-                bestVer > current -> Result.NewVersion(bestName, bestUrl)
+                best == null -> Result.UpToDate(currentVersionName)
+                bestVer!! > current -> best
                 else -> Result.UpToDate(currentVersionName)
             }
         } catch (e: Exception) {
@@ -109,18 +159,163 @@ object UpdateChecker {
         return r
     }
 
-    /** 手动与自动路径共用的「发现新版」弹窗。 */
-    fun showNewVersionDialog(context: Context, result: Result.NewVersion) {
-        AlertDialog.Builder(context)
+    /**
+     * 手动与自动路径共用的「发现新版」弹窗。主按钮应用内下载并调起系统
+     * 安装器；「发布页」为浏览器兜底（下载失败或 release 缺 APK 资产时）。
+     * [context] 须为 Activity context（弹窗与安装 intent 都依赖）。
+     */
+    fun showNewVersionDialog(
+        context: Context,
+        scope: LifecycleCoroutineScope,
+        result: Result.NewVersion
+    ) {
+        val builder = AlertDialog.Builder(context)
             .setTitle(context.getString(R.string.qiwo_update_found, result.version))
             .setMessage(
                 context.getString(R.string.qiwo_update_found_message, BuildConfig.VERSION_NAME)
             )
-            .setPositiveButton(R.string.qiwo_update_go) { _, _ ->
+            .setNegativeButton(android.R.string.cancel, null)
+        if (result.apkUrl != null) {
+            builder
+                .setPositiveButton(R.string.qiwo_update_install) { _, _ ->
+                    downloadAndInstall(context, scope, result)
+                }
+                .setNeutralButton(R.string.qiwo_update_release_page) { _, _ ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
+                }
+        } else {
+            builder.setPositiveButton(R.string.qiwo_update_go) { _, _ ->
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
             }
+        }
+        builder.show()
+    }
+
+    private fun downloadAndInstall(
+        context: Context,
+        scope: LifecycleCoroutineScope,
+        nv: Result.NewVersion
+    ) {
+        val androidStyles = AndroidStyles(context)
+        lateinit var bar: ProgressBar
+        lateinit var label: TextView
+        val content = context.verticalLayout {
+            bar = androidStyles.progressBar.horizontal {
+                max = 100
+                isIndeterminate = false
+            }
+            add(bar, lParams {
+                width = matchParent
+                verticalMargin = dp(20)
+                horizontalMargin = dp(26)
+            })
+            label = textView {
+                text = "0%"
+                gravity = android.view.Gravity.END
+            }
+            add(label, lParams {
+                width = matchParent
+                horizontalMargin = dp(26)
+            })
+        }
+        var job: Job? = null
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(context.getString(R.string.qiwo_update_downloading, nv.version))
+            .setView(content)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .setCancelable(false)
+            .create()
+        dialog.setOnDismissListener { job?.cancel() }
+        dialog.show()
+        job = scope.launch {
+            try {
+                val apk = downloadApk(context, nv) { percent ->
+                    scope.launch {
+                        bar.progress = percent
+                        label.text = "$percent%"
+                    }
+                }
+                dialog.dismiss()
+                installApk(context, apk)
+            } catch (e: Exception) {
+                dialog.dismiss()
+                if (e !is kotlinx.coroutines.CancellationException) {
+                    context.toast(
+                        context.getString(
+                            R.string.qiwo_update_download_failed,
+                            e.message ?: e.javaClass.simpleName
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadApk(
+        context: Context,
+        nv: Result.NewVersion,
+        onProgress: (Int) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "update")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val dest = File(dir, "qiwo-${nv.version}.apk")
+        val conn = URL(nv.apkUrl!!).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("User-Agent", "qiwo-android")
+            val code = conn.responseCode
+            if (code != 200) error("HTTP $code")
+            val total = if (nv.apkSize > 0) nv.apkSize else conn.contentLengthLong
+            val digest = MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            var lastPercent = -1
+            conn.inputStream.use { input ->
+                dest.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val percent = ((done * 100) / total).toInt()
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onProgress(percent)
+                            }
+                        }
+                    }
+                }
+            }
+            // 完整性校验：优先 sha256（GitHub asset digest），缺失退化为 size
+            if (nv.apkSize > 0 && dest.length() != nv.apkSize) {
+                error("size mismatch: ${dest.length()} != ${nv.apkSize}")
+            }
+            if (nv.apkSha256 != null) {
+                val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!hex.equals(nv.apkSha256, ignoreCase = true)) error("sha256 mismatch")
+            }
+            dest
+        } catch (e: Exception) {
+            dest.delete()
+            throw e
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun installApk(context: Context, file: File) {
+        val uri = FileProvider.getUriForFile(
+            context, "${context.packageName}.update.fileprovider", file
+        )
+        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
     }
 
     private fun fetch(url: String): String {
