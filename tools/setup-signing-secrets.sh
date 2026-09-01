@@ -37,7 +37,22 @@ DRY_RUN=0
 [ "${2:-}" = "--dry-run" ] && DRY_RUN=1
 
 command -v gh >/dev/null || { echo "需要 gh CLI" >&2; exit 1; }
-command -v keytool >/dev/null || { echo "需要 keytool（JDK 自带）" >&2; exit 1; }
+# keytool 常常不在 PATH 上（Windows 装 JDK 不改 PATH、Gradle 自动下载的 JDK
+# 更不会）。自己找一个，省得使用者先去配环境变量。
+KEYTOOL="$(command -v keytool 2>/dev/null || true)"
+if [ -z "$KEYTOOL" ]; then
+  for d in "${JAVA_HOME:-}/bin" "$HOME/.gradle/jdks"/*/bin \
+           "/c/Users/${USER:-}/.gradle/jdks"/*/bin \
+           "/c/Program Files/Java"/*/bin /usr/lib/jvm/*/bin; do
+    if [ -x "$d/keytool" ]; then KEYTOOL="$d/keytool"; break; fi
+    if [ -x "$d/keytool.exe" ]; then KEYTOOL="$d/keytool.exe"; break; fi
+  done
+fi
+if [ -z "$KEYTOOL" ]; then
+  echo "找不到 keytool（JDK 自带）。设置 JAVA_HOME 或把 JDK 的 bin 加进 PATH。" >&2
+  exit 1
+fi
+echo "keytool: $KEYTOOL"
 command -v base64 >/dev/null || { echo "需要 base64" >&2; exit 1; }
 
 # -s 不回显；同一个 shell 里也不会进 history，因为值没出现在命令行上
@@ -47,7 +62,7 @@ echo
 
 # 先验证再写。密码或别名打错的话，构建阶段才会失败——那时已经烧掉 40 分钟，
 # 而且 fromProjectEnv 出错只是静默不签名，报错信息不会指向这里。
-if ! keytool -list -keystore "$KEYSTORE" -alias "$ALIAS" \
+if ! "$KEYTOOL" -list -keystore "$KEYSTORE" -alias "$ALIAS" \
       -storepass "$PASSWORD" >/dev/null 2>&1; then
   echo "验证失败：密码或别名不对，或该 keystore 里没有这个别名。" >&2
   echo "可以先看看里面有哪些别名（会要你输密码）：" >&2
@@ -56,7 +71,7 @@ if ! keytool -list -keystore "$KEYSTORE" -alias "$ALIAS" \
 fi
 
 echo "验证通过。该别名的证书："
-keytool -list -v -keystore "$KEYSTORE" -alias "$ALIAS" -storepass "$PASSWORD" 2>/dev/null \
+"$KEYTOOL" -list -v -keystore "$KEYSTORE" -alias "$ALIAS" -storepass "$PASSWORD" 2>/dev/null \
   | grep -iE "所有者|Owner|有效期|Valid|SHA256|SHA-256" | head -4 | sed 's/^/  /'
 echo
 echo "记下上面的 SHA-256 指纹。换 keystore 会让所有已安装用户升级失败、只能"
@@ -80,6 +95,17 @@ unset PASSWORD
 echo
 echo "已配置的 secret："
 gh secret list --repo "$REPO"
+
+# 发布到分发仓还要这个。缺了不会失败，只是 Publish 步骤自己跳过，
+# 产物只留在 artifact 里——很容易以为"发了"其实没发。
+if ! gh secret list --repo "$REPO" 2>/dev/null | grep -q QIWO_RELEASES_TOKEN; then
+  echo
+  echo "注意：还缺 QIWO_RELEASES_TOKEN，发布步骤会跳过（产物只进 artifact）。"
+  echo "它是一个对 LeaWron/qiwo-releases 有写权限的 PAT，qiwo-win 那边已经有一个，"
+  echo "可以复用同一个值："
+  echo "  gh secret set QIWO_RELEASES_TOKEN --repo $REPO"
+fi
+
 echo
 echo "下一步："
 echo "  git tag android-v0.2.2 && git push origin android-v0.2.2"
