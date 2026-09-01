@@ -1,3 +1,6 @@
+> **这是齐我输入法（Qiwo）的分支。** 本文件是上游 fcitx5-android 的原文，保持不动以免同步时冲突；
+> Qiwo 的安装、差异、更新与发布流程见 **[README.qiwo.md](README.qiwo.md)**。
+
 # fcitx5-android
 
 [Fcitx5](https://github.com/fcitx/fcitx5) input method framework and engines ported to Android.
