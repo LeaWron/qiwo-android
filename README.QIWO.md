@@ -70,6 +70,27 @@ JAVA_HOME="C:\Program Files\Java\jdk-21.0.11" PATH="/c/msys64/usr/bin:$PATH" \
 `plugin/rime/build/outputs/apk/debug/`（约 8.7MB）。debug 构建包名带 `.debug`
 后缀（`org.fcitx.fcitx5.android.debug`），主程序与插件需同变体配对安装。
 
+## 预编译原生库（自动空格）
+
+`app/src/main/jniLibs/arm64-v8a/libqiwo_input_format.so` 来自
+[qiwo-input-format-core](https://github.com/LeaWron/qiwo-input-format-core)
+（commit `8867b3d`），Kotlin 侧包装为 `com.qiwo.inputformat.QiwoInputFormat`，
+在 `FcitxInputMethodService` 的 CommitStringEvent 路径上做中英数字自动空格
+（本地开关 `qiwo_auto_spacing`，默认开，不入同步——决策 D7）。
+
+重新构建（Windows，需 rustup target `aarch64-linux-android`）：
+
+```sh
+cd qiwo-input-format-core
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="D:/Programs/Android/Sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang.cmd" \
+  cargo build --release --target aarch64-linux-android -p qiwo-input-format
+cp target/aarch64-linux-android/release/libqiwo_input_format.so \
+  ../qiwo-android/app/src/main/jniLibs/arm64-v8a/
+```
+
+（若不设 LINKER 环境变量，cargo 会误用宿主 mingw gcc 链接并报
+`unrecognized option '--eh-frame-hdr'`。）
+
 ## 许可证注意
 
 fcitx5-android 为 LGPL-2.1；本仓库当前为私有。**对外分发 APK 时须满足

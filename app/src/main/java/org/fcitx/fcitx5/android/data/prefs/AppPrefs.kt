@@ -187,6 +187,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "ms",
             50
         )
+        // Qiwo: 中英数字间自动补空格（本地配置，不入同步，决策 D7；
+        // key 与 PlatformSync.DEVICE_LEVEL_PREF_KEYS 中的保留名一致）
+        val qiwoAutoSpacing = switch(
+            R.string.qiwo_auto_spacing,
+            "qiwo_auto_spacing",
+            true
+        )
         val spaceKeyLongPressBehavior = enumList(
             R.string.space_long_press_behavior,
             "space_long_press_behavior",

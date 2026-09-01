@@ -351,4 +351,5 @@
     <string name="qiwo_backspace_clear">退格上滑清空</string>
     <string name="qiwo_backspace_clear_delay">上滑清空触发延迟</string>
     <string name="qiwo_clear_input">清空</string>
+    <string name="qiwo_auto_spacing">中英数字间自动加空格</string>
 </resources>
