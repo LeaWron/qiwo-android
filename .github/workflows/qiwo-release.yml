@@ -1,0 +1,153 @@
+# Qiwo 新增：android-v* tag 触发的发布。
+#
+# 此前 Android 没有任何发布自动化——分发仓 qiwo-releases 里的
+# android-v0.2.0 / android-v0.2.1 都是手工发的。
+#
+# 签名走上游 fcitx5-android 自带的设施（ProjectExtensions.kt 的
+# fromProjectEnv 读 SIGN_KEY_BASE64 / SIGN_KEY_PWD / SIGN_KEY_ALIAS），
+# 不需要改任何构建代码。这三个是仓库 secret，必须由持有 keystore 的人自己配。
+#
+# 没配 secret 时**在开头就失败**，而不是跑完 40 分钟再产出一个未签名、装不上
+# 的 APK：fromProjectEnv 在变量缺失时返回 null，AGP 就不签名，而且不会报错。
+
+name: Qiwo Release
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      # 放在最前面：构建要 40 分钟，缺 secret 没必要等到最后才发现
+      - name: Check signing secrets
+        env:
+          SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
+          SIGN_KEY_PWD: ${{ secrets.SIGN_KEY_PWD }}
+          SIGN_KEY_ALIAS: ${{ secrets.SIGN_KEY_ALIAS }}
+        run: |
+          missing=""
+          [ -n "${SIGN_KEY_BASE64}" ] || missing="${missing} SIGN_KEY_BASE64"
+          [ -n "${SIGN_KEY_PWD}" ]    || missing="${missing} SIGN_KEY_PWD"
+          [ -n "${SIGN_KEY_ALIAS}" ]  || missing="${missing} SIGN_KEY_ALIAS"
+          if [ -n "${missing}" ]; then
+            echo "::error::缺少签名 secret：${missing}"
+            echo "Android 要求 APK 必须签名才能安装，且后续版本必须用同一个 keystore，"
+            echo "否则用户升不上去、只能卸载重装。缺 secret 时构建仍会成功，但产出的是"
+            echo "未签名 APK——所以这里直接失败，不发出去。"
+            echo ""
+            echo "在保管 keystore 的机器上："
+            echo "  base64 -w0 <keystore>.jks"
+            echo "把输出配成仓库 secret SIGN_KEY_BASE64，另配 SIGN_KEY_PWD（keystore 密码）"
+            echo "与 SIGN_KEY_ALIAS（key 别名）。名字是上游 epn() 写死的，不能改。"
+            exit 1
+          fi
+          echo "签名 secret 齐备"
+
+      - name: Fetch source code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android environment
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK
+        run: sdkmanager --install "cmake;3.31.6"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y extra-cmake-modules gettext
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+
+      - name: Cache native build
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/.cxx
+            lib/*/.cxx
+            plugin/*/.cxx
+          key: qiwo-cxx-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
+          restore-keys: |
+            qiwo-cxx-${{ runner.os }}-
+
+      - name: Resolve version
+        run: |
+          # android-v0.2.1 -> 0.2.1。不设的话 buildVersionName 会回落到
+          # `git describe --tags --long --always`，APK 会叫
+          # com.qiwo.inputmethod-qiwo-v0.1.0-16-gb40c3bc-... 这种。
+          if [[ "${GITHUB_REF_NAME}" == android-v* ]]; then
+            echo "BUILD_VERSION_NAME=${GITHUB_REF_NAME#android-v}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build signed release APK
+        env:
+          SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
+          SIGN_KEY_PWD: ${{ secrets.SIGN_KEY_PWD }}
+          SIGN_KEY_ALIAS: ${{ secrets.SIGN_KEY_ALIAS }}
+        run: ./gradlew :app:assembleRelease
+
+      # 不信任「设了环境变量就一定签上了」：fromProjectEnv 任何一步出问题都只是
+      # 静默返回 null，构建照样成功。这里用 apksigner 验真，并打出证书指纹——
+      # 换了 keystore 会导致所有已安装用户升级失败，指纹留在日志里便于事后核对。
+      - name: Verify APKs are signed
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
+          echo "apksigner: ${APKSIGNER}"
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "::error::没有产出任何 APK"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            echo "== ${apk}"
+            "${APKSIGNER}" verify --print-certs "${apk}" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          done
+
+      - name: Generate release notes
+        run: |
+          bash tools/release-notes.sh "${GITHUB_REF_NAME}" "${GITHUB_REPOSITORY}" > "${RUNNER_TEMP}/release-notes.md"
+          echo '--- 生成的发布说明 ---'
+          cat "${RUNNER_TEMP}/release-notes.md"
+
+      - name: Publish to qiwo-releases
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ secrets.QIWO_RELEASES_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "未配置 QIWO_RELEASES_TOKEN，跳过自动发布（产物在 artifact，可本机 gh 发布）"
+            exit 0
+          fi
+          # 按 ABI 分包，用户各取所需；四个都发上去
+          gh release create "${GITHUB_REF_NAME}" app/build/outputs/apk/release/*.apk \
+            --repo LeaWron/qiwo-releases \
+            --title "齐我输入法 Android ${GITHUB_REF_NAME}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: qiwo-android-${{ github.ref_name }}
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 90
