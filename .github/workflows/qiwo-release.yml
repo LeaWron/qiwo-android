@@ -110,7 +110,13 @@ jobs:
       # 换了 keystore 会导致所有已安装用户升级失败，指纹留在日志里便于事后核对。
       - name: Verify APKs are signed
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          # 齐我签名证书的 SHA-256 指纹。Android 只认签名证书来判定「是不是同一个
+          # 应用」，换了 key 老用户就升不上去、只能卸载重装。所以这里不满足于
+          # 「有签名」，而是钉死「是这一把 key」——真要轮换 key 时这行必须一起改，
+          # 那也正是我们希望它被显式确认的时刻。指纹是公开信息，每个发出去的 APK
+          # 里都有，不是 secret。
+          EXPECTED_SHA256=1c1b542012c0a362445ec828e7acb76bcbe238cc39bc5b30bf920f98c0ab0780
           APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
           echo "apksigner: ${APKSIGNER}"
           shopt -s nullglob
@@ -119,10 +125,31 @@ jobs:
             echo "::error::没有产出任何 APK"
             exit 1
           fi
+          status=0
           for apk in "${apks[@]}"; do
             echo "== ${apk}"
-            "${APKSIGNER}" verify --print-certs "${apk}" | grep -E "Signer #1 certificate (DN|SHA-256)"
+            # 先落盘再判定。上一版是 `apksigner ... | grep ...` 直接串起来的，
+            # grep 会吃掉所有不匹配的行，断言一旦不成立就只剩一个赤裸的 exit 1，
+            # 分不清是没签名、是 apksigner 报错、还是模式写错了。
+            # android-v0.2.2 第一次实跑就栽在这，日志里零线索。
+            if ! "${APKSIGNER}" verify --print-certs "${apk}" > "${RUNNER_TEMP}/apksigner.out" 2>&1; then
+              echo "::error::apksigner 判定 ${apk} 验签不通过"
+              cat "${RUNNER_TEMP}/apksigner.out"
+              status=1
+              continue
+            fi
+            grep -v "^WARNING" "${RUNNER_TEMP}/apksigner.out" || true
+            # 不去匹配证书行的文字格式：build-tools 37.0.0 把
+            #   Signer #1 certificate SHA-256 digest: <hex>
+            # 改成了
+            #   V2 Signer: certificate SHA-256 digest: <hex>
+            # 上面取的是 build-tools 里最新的一份，格式以后还会再变，指纹不会。
+            if ! grep -qi "certificate SHA-256 digest: ${EXPECTED_SHA256}" "${RUNNER_TEMP}/apksigner.out"; then
+              echo "::error::${apk} 的签名证书不是齐我的 key（期望 SHA-256 ${EXPECTED_SHA256}）"
+              status=1
+            fi
           done
+          exit ${status}
 
       - name: Generate release notes
         run: |
