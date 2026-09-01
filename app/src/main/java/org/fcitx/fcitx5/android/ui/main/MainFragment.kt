@@ -13,7 +13,6 @@ import android.view.MenuItem
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -66,16 +65,8 @@ class MainFragment : PaddingPreferenceFragment() {
         val ctx = requireContext()
         lifecycleScope.withLoadingDialog(ctx) {
             when (val r = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
-                is UpdateChecker.Result.NewVersion -> {
-                    AlertDialog.Builder(ctx)
-                        .setTitle(getString(R.string.qiwo_update_found, r.version))
-                        .setMessage(getString(R.string.qiwo_update_found_message, BuildConfig.VERSION_NAME))
-                        .setPositiveButton(R.string.qiwo_update_go) { _, _ ->
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url)))
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                }
+                is UpdateChecker.Result.NewVersion ->
+                    UpdateChecker.showNewVersionDialog(ctx, r)
                 is UpdateChecker.Result.UpToDate ->
                     ctx.toast(getString(R.string.qiwo_update_latest, r.current))
                 is UpdateChecker.Result.Failed ->

@@ -33,7 +33,12 @@ object PlatformSync {
 
     /** 不随 platform 层同步漂移的本机键（决策 D7：自动空格等）。 */
     val DEVICE_LEVEL_PREF_KEYS = listOf(
-        "qiwo_auto_spacing"
+        "qiwo_auto_spacing",
+        // 更新检查的开关与节流/去重状态都是本机事务：A 设备「已提示过 x.y.z」
+        // 漂到 B 设备会吞掉 B 的升级提醒
+        "qiwo_auto_check_update",
+        "qiwo_update_last_check",
+        "qiwo_update_prompted_version"
     )
 
     data class RemoteMeta(val exportTime: Long, val deviceId: String)

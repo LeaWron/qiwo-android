@@ -358,4 +358,6 @@
     <string name="qiwo_update_go">去下载</string>
     <string name="qiwo_update_latest">已是最新版本（%s）</string>
     <string name="qiwo_update_failed">检查更新失败：%s</string>
+    <string name="qiwo_auto_check_update">自动检查更新</string>
+    <string name="qiwo_auto_check_update_summary">打开本设置应用时检查发布源，每天最多一次。键盘本体永不联网。</string>
 </resources>

@@ -36,6 +36,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val pid = int("pid", 0)
         val editorInfoInspector = bool("editor_info_inspector", false)
         val needNotifications = bool("need_notifications", true)
+        // Qiwo: 自动检查更新的节流与去重状态（epoch millis 十进制串 / 已提示过的版本号）
+        val qiwoUpdateLastCheck = string("qiwo_update_last_check", "0")
+        val qiwoUpdatePromptedVersion = string("qiwo_update_prompted_version", "")
     }
 
     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
@@ -55,6 +58,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             R.string.keyboard_height_percent_base,
             "keyboard_height_percent_base",
             KeyboardHeightPercentBase.DisplayMetrics
+        )
+        // Qiwo: 打开设置界面时自动检查更新（24h 节流；键盘进程不发任何网络请求）
+        val qiwoAutoCheckUpdate = switch(
+            R.string.qiwo_auto_check_update,
+            "qiwo_auto_check_update",
+            true,
+            summary = R.string.qiwo_auto_check_update_summary
         )
     }
 

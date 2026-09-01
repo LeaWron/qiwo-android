@@ -18,12 +18,15 @@ import androidx.appcompat.graphics.drawable.DrawerArrowDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.fragment.NavHostFragment
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.qiwo.update.UpdateChecker
 import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.setup.SetupActivity
@@ -75,6 +78,13 @@ class MainActivity : AppCompatActivity() {
         }
         processIntent(intent)
         checkNotificationPermission()
+        // Qiwo: 打开设置界面时自动检查更新（24h 节流、同版本只提示一次、可在
+        // 高级设置关闭）。只在设置进程发起，键盘进程零网络请求。
+        lifecycleScope.launch {
+            UpdateChecker.autoCheckIfDue()?.let {
+                if (!isFinishing) UpdateChecker.showNewVersionDialog(this@MainActivity, it)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

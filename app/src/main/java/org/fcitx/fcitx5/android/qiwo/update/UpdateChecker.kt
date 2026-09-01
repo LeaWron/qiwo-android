@@ -6,8 +6,15 @@
  */
 package org.fcitx.fcitx5.android.qiwo.update
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
@@ -79,6 +86,41 @@ object UpdateChecker {
         } catch (e: Exception) {
             Result.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    private const val AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+
+    /**
+     * 自动检查：仅在打开设置界面时由 MainActivity 调用（键盘进程零网络）。
+     * 开关关闭、距上次检查不足 24h、无新版、或该版本已提示过 → 返回 null。
+     * 失败也静默返回 null（自动场景不打扰；手动入口仍会报错误）。
+     * 节流时间戳在发请求前先写，断网时不会每次打开设置都重试。
+     */
+    suspend fun autoCheckIfDue(): Result.NewVersion? {
+        val prefs = AppPrefs.getInstance()
+        if (!prefs.advanced.qiwoAutoCheckUpdate.getValue()) return null
+        val now = System.currentTimeMillis()
+        val last = prefs.internal.qiwoUpdateLastCheck.getValue().toLongOrNull() ?: 0L
+        if (now - last < AUTO_CHECK_INTERVAL_MS) return null
+        prefs.internal.qiwoUpdateLastCheck.setValue(now.toString())
+        val r = check(BuildConfig.VERSION_NAME) as? Result.NewVersion ?: return null
+        if (r.version == prefs.internal.qiwoUpdatePromptedVersion.getValue()) return null
+        prefs.internal.qiwoUpdatePromptedVersion.setValue(r.version)
+        return r
+    }
+
+    /** 手动与自动路径共用的「发现新版」弹窗。 */
+    fun showNewVersionDialog(context: Context, result: Result.NewVersion) {
+        AlertDialog.Builder(context)
+            .setTitle(context.getString(R.string.qiwo_update_found, result.version))
+            .setMessage(
+                context.getString(R.string.qiwo_update_found_message, BuildConfig.VERSION_NAME)
+            )
+            .setPositiveButton(R.string.qiwo_update_go) { _, _ ->
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result.url)))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun fetch(url: String): String {
