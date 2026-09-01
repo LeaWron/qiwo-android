@@ -82,7 +82,9 @@ class MainActivity : AppCompatActivity() {
         // 高级设置关闭）。只在设置进程发起，键盘进程零网络请求。
         lifecycleScope.launch {
             UpdateChecker.autoCheckIfDue()?.let {
-                if (!isFinishing) UpdateChecker.showNewVersionDialog(this@MainActivity, it)
+                if (!isFinishing) {
+                    UpdateChecker.showNewVersionDialog(this@MainActivity, lifecycleScope, it)
+                }
             }
         }
     }
