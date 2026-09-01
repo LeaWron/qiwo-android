@@ -13,10 +13,16 @@ import android.view.MenuItem
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceCategory
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.qiwo.update.UpdateChecker
+import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
+import org.fcitx.fcitx5.android.utils.toast
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.utils.Const
@@ -52,6 +58,30 @@ class MainFragment : PaddingPreferenceFragment() {
         }
 
         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = false
+    }
+
+    // Qiwo: 应用内更新检查（决策 D13）——查 qiwo-releases 的 android-v* 通道，
+    // 有新版提示跳转浏览器下载，不做静默安装
+    private fun checkUpdate() {
+        val ctx = requireContext()
+        lifecycleScope.withLoadingDialog(ctx) {
+            when (val r = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
+                is UpdateChecker.Result.NewVersion -> {
+                    AlertDialog.Builder(ctx)
+                        .setTitle(getString(R.string.qiwo_update_found, r.version))
+                        .setMessage(getString(R.string.qiwo_update_found_message, BuildConfig.VERSION_NAME))
+                        .setPositiveButton(R.string.qiwo_update_go) { _, _ ->
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url)))
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+                is UpdateChecker.Result.UpToDate ->
+                    ctx.toast(getString(R.string.qiwo_update_latest, r.current))
+                is UpdateChecker.Result.Failed ->
+                    ctx.toast(getString(R.string.qiwo_update_failed, r.message))
+            }
+        }
     }
 
     private fun PreferenceCategory.addDestinationPreference(
@@ -126,6 +156,9 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.drawable.ic_baseline_sync_24,
                     SettingsRoute.QiwoSync
                 )
+                addPreference(R.string.qiwo_check_update, icon = R.drawable.ic_baseline_info_24) {
+                    checkUpdate()
+                }
             }
         }
     }

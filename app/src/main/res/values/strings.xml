@@ -352,4 +352,10 @@
     <string name="qiwo_backspace_clear_delay">Swipe-clear trigger delay</string>
     <string name="qiwo_clear_input">Clear</string>
     <string name="qiwo_auto_spacing">Auto spacing between Chinese and ASCII</string>
+    <string name="qiwo_check_update">Check for updates</string>
+    <string name="qiwo_update_found">New version %s available</string>
+    <string name="qiwo_update_found_message">Current version: %s\nDownload the new APK from the release page and install it to upgrade.</string>
+    <string name="qiwo_update_go">Download</string>
+    <string name="qiwo_update_latest">Already up to date (%s)</string>
+    <string name="qiwo_update_failed">Update check failed: %s</string>
 </resources>
