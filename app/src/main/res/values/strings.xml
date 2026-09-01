@@ -351,4 +351,5 @@
     <string name="qiwo_backspace_clear">Swipe up backspace to clear</string>
     <string name="qiwo_backspace_clear_delay">Swipe-clear trigger delay</string>
     <string name="qiwo_clear_input">Clear</string>
+    <string name="qiwo_auto_spacing">Auto spacing between Chinese and ASCII</string>
 </resources>

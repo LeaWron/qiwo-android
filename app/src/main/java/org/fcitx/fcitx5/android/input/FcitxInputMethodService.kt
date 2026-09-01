@@ -32,6 +32,7 @@ import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.Keep
+import com.qiwo.inputformat.QiwoInputFormat
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.common.ImageViewStyle
@@ -233,7 +234,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
         when (event) {
             is FcitxEvent.CommitStringEvent -> {
-                commitText(event.data.text, event.data.cursor)
+                // Qiwo: 引擎上屏文本过自动空格（仅此路径——粘贴、符号面板不格式化）。
+                // cursor >= 0 表示上屏后光标停在文本中间，插空格会让该位置失义，直通。
+                val raw = event.data.text
+                val text = if (event.data.cursor == -1) qiwoAutoSpace(raw) else raw
+                commitText(text, event.data.cursor)
             }
             is FcitxEvent.KeyEvent -> event.data.let event@{
                 if (it.states.virtual) {
@@ -419,6 +424,21 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             else -> return
         }
         currentInputConnection.setSelection(target, target)
+    }
+
+    // Qiwo: 上屏前自动空格（qiwo-input-format-core）。上下文取光标两侧各数个
+    // 字符；内联预编辑模式下编辑器里还挂着合成串、光标停在其末尾，剥掉合成串
+    // 才是真实上文。选区替换场景 getTextBefore/AfterCursor 天然取选区两侧，无需特判。
+    private fun qiwoAutoSpace(text: String): String {
+        if (text.isEmpty() || !prefs.keyboard.qiwoAutoSpacing.getValue()) return text
+        val ic = currentInputConnection ?: return text
+        val composed = composingText.toString()
+        var before = ic.getTextBeforeCursor(composed.length + 4, 0)?.toString()
+        if (before != null && composed.isNotEmpty() && before.endsWith(composed)) {
+            before = before.dropLast(composed.length)
+        }
+        val after = ic.getTextAfterCursor(4, 0)?.toString()
+        return QiwoInputFormat.format(text, before, after)
     }
 
     fun commitText(text: String, cursor: Int = -1) {
