@@ -96,3 +96,62 @@ cp target/aarch64-linux-android/release/libqiwo_input_format.so \
 fcitx5-android 为 LGPL-2.1；本仓库当前为私有。**对外分发 APK 时须满足
 源码可得性要求**（届时将仓库转公开，或随发布提供对应源码）。上游
 LICENSE 与版权声明一律保留（品牌规范法律红线）。
+
+## 安装
+
+从 [qiwo-releases](https://github.com/LeaWron/qiwo-releases/releases) 下载
+`android-v*` 的 APK。四个 ABI 各一个包，按机器架构选，不确定就选 `arm64-v8a`：
+
+| ABI | 适用 |
+|-----|------|
+| `arm64-v8a` | 绝大多数现代手机 |
+| `armeabi-v7a` | 老的 32 位 ARM 机 |
+| `x86_64` / `x86` | 模拟器、少数 x86 设备 |
+
+Android 6.0+（minSdk 23，targetSdk 36）。单 APK 装完即用，内置白霜拼音，
+不需要另外导入方案。
+
+所有 APK 由同一个证书签名（SHA-256
+`1c1b542012c0a362445ec828e7acb76bcbe238cc39bc5b30bf920f98c0ab0780`），
+换版本可以直接覆盖安装。发布流程会逐个校验这个指纹。
+
+## 与上游 fcitx5-android 的差别
+
+- **rime 引擎内置进主程序**：上游把 RIME 做成可选插件，Qiwo 直接编进单个 APK，
+  装完即用。
+- **内置白霜数据**：随包分发（经 qiwo-rime-data 整理），不需要 plum 或手动导入。
+- **WebDAV 同步**：与 Windows / macOS / Linux 共用同一套同步协议（shared 层），
+  可自托管，词库与配置跨设备同步。
+- **中英数字自动空格**：经 JNI 接入 `qiwo-input-format-core`，与桌面端同一份实现。
+- **应用内更新**：见下。
+- **品牌化**：包名、应用名、默认输入法组均为 Qiwo；系统输入法列表只保留单一条目。
+- **预编辑与退格交互**：预编辑编辑模式重构、退格上滑清空显式化（气泡武装 + 可反悔）。
+
+## 更新
+
+设置 → Qiwo → 检查更新。实现在
+[`UpdateChecker.kt`](app/src/main/java/org/fcitx/fcitx5/android/qiwo/update/UpdateChecker.kt)：
+直接查 GitHub Releases API 的 `android-v*` tag，下载对应 ABI 的 APK 后调起
+系统安装器——不跳浏览器。
+
+打开设置界面时也会自动检查，24 小时节流；同一个版本提示过一次就不再重复提示。
+
+## 发布
+
+打 `android-v<版本>` tag 触发 `qiwo-release.yml`：校验签名 secret → 构建四个 ABI
+的签名 APK → 逐个用 `apksigner` 核对证书指纹 → 生成发布说明 → 发布到 qiwo-releases。
+
+**打 tag 前必须先升 `Versions.kt` 里的 `baseVersionCode`。**
+`versionCode = baseVersionCode * 10 + abiId`，不递增的话 Android 会拒绝覆盖安装，
+用户只能卸载重装。`versionName` 由 tag 注入（`BUILD_VERSION_NAME`），
+但 `versionCode` 不会，所以这一步没有自动兜底。
+
+## CI
+
+- `qiwo-dev-branch.yml`：main 与 `dev/**`、`feat/**`、`fix/**` 分支，只跑 ubuntu。
+  上游的 `pull_request.yml` 是 ubuntu + macOS + Windows 四 OS 矩阵，在私有仓里
+  跑一次就是几百计费分钟，所以另起了这一份，并补上上游矩阵里缺的单元测试。
+- `qiwo-release.yml`：只在 `android-v*` tag 上跑。
+
+上游的 `nix.yml` / `publish.yml` 监听的是 `master`（纯上游镜像分支），
+收不到 Qiwo 的改动。
