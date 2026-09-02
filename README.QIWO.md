@@ -25,7 +25,7 @@ git checkout master && git merge --ff-only upstream/master && git push origin ma
 git checkout main && git rebase master
 ```
 
-## P1 计划（见 manage docs/04-路线图）
+## P1 计划（见 manage docs/04-路线图；五项均已落地，留作记录）
 
 1. 跑通「原版 + 白霜（rime-frost）数据」，验证输入体验与性能（Rime 插件
    静态内置 librime-lua + librime-octagram，白霜可全功能运行）
@@ -76,7 +76,7 @@ JAVA_HOME="C:\Program Files\Java\jdk-21.0.11" PATH="/c/msys64/usr/bin:$PATH" \
 [qiwo-input-format-core](https://github.com/LeaWron/qiwo-input-format-core)
 （commit `8867b3d`），Kotlin 侧包装为 `com.qiwo.inputformat.QiwoInputFormat`，
 在 `FcitxInputMethodService` 的 CommitStringEvent 路径上做中英数字自动空格
-（本地开关 `qiwo_auto_spacing`，默认开，不入同步——决策 D7）。
+（本地开关 `qiwo_auto_spacing`，默认关、与桌面端一致，不入同步——决策 D7）。
 
 重新构建（Windows，需 rustup target `aarch64-linux-android`）：
 
