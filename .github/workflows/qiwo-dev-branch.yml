@@ -39,6 +39,23 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      # 跨端契约：自动空格三端默认关（qiwo-input-format-core 的默认值也是关）。
+      # AppPrefs 里的默认值是个裸的布尔字面量，没有测试覆盖，改回 true 不会有
+      # 任何东西变红——android 曾是三端里唯一默认开的，就是这么漏掉的。
+      # 放在装 Java 之前：纯 python，几秒钟，失败得快。
+      - name: 自动空格默认值须为关（跨端一致）
+        run: |
+          python3 - <<'PY'
+          import io, re, sys
+          s = io.open('app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt', encoding='utf-8').read()
+          m = re.search(r'"qiwo_auto_spacing",\s*(true|false)\s*\)', s)
+          if not m:
+              sys.exit('AppPrefs.kt 里找不到 qiwo_auto_spacing 的默认值')
+          if m.group(1) != 'false':
+              sys.exit('qiwo_auto_spacing 默认值是 %s，桌面三端都是关，须一致' % m.group(1))
+          print('qiwo_auto_spacing 默认关')
+          PY
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:

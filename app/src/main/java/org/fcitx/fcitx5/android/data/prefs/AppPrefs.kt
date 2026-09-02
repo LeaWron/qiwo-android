@@ -199,10 +199,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
         // Qiwo: 中英数字间自动补空格（本地配置，不入同步，决策 D7；
         // key 与 PlatformSync.DEVICE_LEVEL_PREF_KEYS 中的保留名一致）
+        // 默认关，与桌面三端一致（qiwo-input-format-core 的默认值也是关）。
+        // 自动改写用户输入是侵入性的，应由用户主动打开。此前这里是 true，
+        // 是三端里唯一默认开的。CI 里有一步钉着这个值。
         val qiwoAutoSpacing = switch(
             R.string.qiwo_auto_spacing,
             "qiwo_auto_spacing",
-            true
+            false
         )
         val spaceKeyLongPressBehavior = enumList(
             R.string.space_long_press_behavior,
