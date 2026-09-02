@@ -19,8 +19,8 @@ object Versions {
     // NOTE: increase this value to bump version code
     // Qiwo: 与产品版本挂钩（x.y.z → x*100+y*10+z 简记，0.2.0 → 20），
     // 每次发版递增；rebase 上游冲突时以本行为准
-    const val baseVersionCode = 22
-    const val baseVersionName = "0.2.2"
+    const val baseVersionCode = 23
+    const val baseVersionName = "0.2.3"
 
     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     const val fallbackABI = "arm64-v8a"
