@@ -31,7 +31,8 @@ sealed class KeyAction {
 
     data object ShowInputMethodPickerAction : KeyAction()
 
-    data class LayoutSwitchAction(val act: String = "") : KeyAction()
+    // Qiwo: remember=false 的切换不更新 ?123 的「上次面板」记忆（独立直达键用）
+    data class LayoutSwitchAction(val act: String = "", val remember: Boolean = true) : KeyAction()
 
     data class MoveSelectionAction(val start: Int = 0, val end: Int = 0) : KeyAction()
 

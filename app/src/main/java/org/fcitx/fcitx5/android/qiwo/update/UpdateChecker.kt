@@ -9,6 +9,7 @@ package org.fcitx.fcitx5.android.qiwo.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -103,20 +104,28 @@ object UpdateChecker {
                 val name = tag.removePrefix(TAG_PREFIX)
                 val ver = parseVersion(name) ?: continue
                 if (bestVer != null && ver <= bestVer) continue
-                // 取 .apk 资产做应用内下载；digest 形如 "sha256:<hex>"
+                // 取 .apk 资产做应用内下载；digest 形如 "sha256:<hex>"。
+                // 发布物按 ABI 分包（…-arm64-v8a-release.apk 等），按设备支持的 ABI
+                // 优先级挑；都不匹配才退化为任意 .apk（单包时代的发布）。
                 var apkUrl: String? = null
                 var apkSize = 0L
                 var apkSha256: String? = null
                 val assets = rel.optJSONArray("assets")
                 if (assets != null) {
+                    var bestRank = Int.MAX_VALUE
                     for (j in 0 until assets.length()) {
                         val asset = assets.getJSONObject(j)
-                        if (!asset.optString("name").endsWith(".apk")) continue
+                        val assetName = asset.optString("name")
+                        if (!assetName.endsWith(".apk")) continue
+                        val rank = Build.SUPPORTED_ABIS
+                            .indexOfFirst { abi -> assetName.contains("-$abi-") }
+                            .let { if (it < 0) Build.SUPPORTED_ABIS.size else it }
+                        if (rank >= bestRank) continue
+                        bestRank = rank
                         apkUrl = asset.optString("browser_download_url").ifEmpty { null }
                         apkSize = asset.optLong("size")
                         apkSha256 = asset.optString("digest")
                             .substringAfter("sha256:", "").ifEmpty { null }
-                        break
                     }
                 }
                 bestVer = ver
