@@ -186,12 +186,14 @@ object DataManager {
         val destDescriptorFile = File(dataDir, BuildConfig.DATA_DESCRIPTOR_NAME)
 
         // load last run's data descriptor
+        // Qiwo: 描述符读入即归一化路径分隔符（见 DataDescriptor.normalizedPaths）
         val oldDescriptor = destDescriptorFile
             .runCatching { deserializeDataDescriptor(bufferedReader().use { it.readText() }) }
             .getOrElse { DataDescriptor("", emptyMap(), emptyMap()) }
+            .normalizedPaths()
 
         // load app's data descriptor
-        val mainDescriptor = appContext.assets.getDataDescriptor()
+        val mainDescriptor = appContext.assets.getDataDescriptor().normalizedPaths()
 
         val (parsedDescriptors, failed) = detectPlugins()
         failedPlugins.putAll(failed)
@@ -212,7 +214,7 @@ object DataManager {
             val descriptor = runCatching { assets.getDataDescriptor() }.onFailure {
                 Timber.w("Failed to get or decode data descriptor of '${plugin.name}'")
                 Timber.w(it)
-            }.getOrNull() ?: continue
+            }.getOrNull()?.normalizedPaths() ?: continue
             try {
                 newHierarchy.install(descriptor, FileSource.Plugin(plugin))
             } catch (e: DataHierarchy.PathConflict) {
@@ -235,7 +237,11 @@ object DataManager {
 
         // Compute the difference of the created one and the old one
         // Run actions to migrate to the new hierarchy
-        DataHierarchy.diff(oldDescriptor, newHierarchy).sortedByDescending { it.ordinal }.forEach {
+        val actions = DataHierarchy.diff(oldDescriptor, newHierarchy).toMutableList()
+        // Qiwo: 自愈——补建描述符认为在位但磁盘上缺失的文件（不与 diff 的动作重复）
+        val pending = actions.mapTo(mutableSetOf()) { it.path }
+        newHierarchy.missingOnDisk(dataDir).filterTo(actions) { it.path !in pending }
+        actions.sortedByDescending { it.ordinal }.forEach {
             Timber.d("Action: $it")
             when (it) {
                 is FileAction.CreateFile -> {

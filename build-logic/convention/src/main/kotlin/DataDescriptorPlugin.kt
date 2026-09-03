@@ -130,8 +130,11 @@ class DataDescriptorPlugin : Plugin<Project> {
                     ?.getOrNull()
                     ?: mutableMapOf()
 
+            // Qiwo: 目录键必须与文件键一样用 '/'。原来用平台分隔符，Windows 构建
+            // 出来的描述符目录键是反斜杠，与 CI(Linux) 构建混装时设备端 diff 会把
+            // 整棵 usr/share 当作「已删除目录」递归清掉——引擎插件全丢、启动即崩。
             fun File.allParents(): List<File> =
-                if (parentFile == null || parentFile.path in map)
+                if (parentFile == null || parentFile.path.replace(File.separatorChar, '/') in map)
                     listOf()
                 else
                     listOf(parentFile) + parentFile.allParents()
@@ -150,7 +153,7 @@ class DataDescriptorPlugin : Plugin<Project> {
             // calculate dirs
             inputDir.asFileTree.forEach {
                 it.relativeTo(file.parentFile).allParents().forEach { p ->
-                    map[p.path] = ""
+                    map[p.path.replace(File.separatorChar, '/')] = ""
                 }
             }
             serialize(map.toSortedMap(), symlinks.get())

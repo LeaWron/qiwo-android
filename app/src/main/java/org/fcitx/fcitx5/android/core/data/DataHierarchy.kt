@@ -56,6 +56,25 @@ class DataHierarchy {
     }
 
     /**
+     * Qiwo: 自愈——描述符认为已在位、但 [root] 下实际缺失的文件与符号链接，
+     * 生成补建动作。历史上目录键分隔符 bug 会在保存「一切正常」的描述符后
+     * 把整棵 usr/share 删掉，之后 diff 恒为空，没有这一步设备永远无法恢复。
+     */
+    fun missingOnDisk(root: java.io.File): List<FileAction> {
+        val missingFiles = files.mapNotNull { (path, v) ->
+            val (sha256, src) = v
+            if (sha256.isNotBlank() && !root.resolve(path).exists())
+                FileAction.CreateFile(path, src)
+            else null
+        }
+        val missingLinks = symlinks.mapNotNull { (target, v) ->
+            val (source, _) = v
+            if (!root.resolve(target).exists()) FileAction.CreateSymlink(target, source) else null
+        }
+        return missingFiles + missingLinks
+    }
+
+    /**
      * Create a [DataDescriptor] from the file list, discarding other information
      */
     fun downToDataDescriptor() =

@@ -27,3 +27,20 @@ data class DataDescriptor(
      */
     val symlinks: Map<String, String> = mapOf()
 )
+
+/**
+ * Qiwo: 把路径键里的反斜杠归一化为 '/'。
+ * 旧版 DataDescriptorPlugin 在 Windows 上生成的目录键是反斜杠（文件键是正斜杠），
+ * 与 CI(Linux) 构建的 APK 混装时 diff 会把整棵 usr/share 当作已删除目录清掉。
+ * 无论描述符来自 APK 资产还是设备上次保存的，读入即归一化，两边才可比。
+ */
+fun DataDescriptor.normalizedPaths(): DataDescriptor {
+    if (files.keys.none { '\\' in it } && symlinks.none { '\\' in it.key || '\\' in it.value }) {
+        return this
+    }
+    return DataDescriptor(
+        sha256,
+        files.mapKeys { it.key.replace('\\', '/') },
+        symlinks.entries.associate { it.key.replace('\\', '/') to it.value.replace('\\', '/') }
+    )
+}
