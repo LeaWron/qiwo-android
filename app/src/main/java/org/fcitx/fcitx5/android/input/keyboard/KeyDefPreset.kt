@@ -111,7 +111,8 @@ class LayoutSwitchKey(
     displayText: String,
     val to: String = "",
     percentWidth: Float = 0.15f,
-    variant: Variant = Variant.Alternative
+    variant: Variant = Variant.Alternative,
+    remember: Boolean = true
 ) : KeyDef(
     Appearance.Text(
         displayText,
@@ -121,7 +122,7 @@ class LayoutSwitchKey(
         variant = variant
     ),
     setOf(
-        Behavior.Press(KeyAction.LayoutSwitchAction(to))
+        Behavior.Press(KeyAction.LayoutSwitchAction(to, remember))
     )
 )
 

@@ -70,6 +70,9 @@ class TextKeyboard(
                 CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
                 LanguageKey(),
                 SpaceKey(),
+                // Qiwo: 九宫格数字键盘直达键（空格为 flex 宽度，插入本键即缩窄空格）；
+                // remember=false 使 ?123 键保持自己的「上次面板」记忆不被本键改写
+                LayoutSwitchKey("123", NumberKeyboard.Name, 0.1f, remember = false),
                 SymbolKey(".", 0.1f, KeyDef.Appearance.Variant.Alternative),
                 ReturnKey()
             )
