@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import splitties.views.imageResource
 
@@ -65,15 +66,17 @@ class TextKeyboard(
                 AlphabetKey("M", "\\"),
                 BackspaceKey()
             ),
+            // Qiwo 底行：[符] [123] [,] [空格] [.] [🌐] [回车]
+            // 逗号/句号紧挨空格；数字键盘与中英切换各隔一格；「符」固定进符号面板
+            // （不用上游 ?123 的「记住上次面板」语义，有了独立数字键后那会名不副实）；
+            // 空格为 flex 宽度，固定键占 70%，空格约 3 键宽
             listOf(
-                LayoutSwitchKey("?123", ""),
-                CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
-                LanguageKey(),
-                SpaceKey(),
-                // Qiwo: 九宫格数字键盘直达键（空格为 flex 宽度，插入本键即缩窄空格）；
-                // remember=false 使 ?123 键保持自己的「上次面板」记忆不被本键改写
+                LayoutSwitchKey("符", PickerWindow.Key.Symbol.name),
                 LayoutSwitchKey("123", NumberKeyboard.Name, 0.1f, remember = false),
+                CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
+                SpaceKey(),
                 SymbolKey(".", 0.1f, KeyDef.Appearance.Variant.Alternative),
+                LanguageKey(),
                 ReturnKey()
             )
         )
