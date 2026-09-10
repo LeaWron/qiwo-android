@@ -18,6 +18,11 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.qiwo.data.RimeShadowGuard
+import org.fcitx.fcitx5.android.qiwo.sync.QiwoSync
+import org.fcitx.fcitx5.android.utils.toast
+import java.io.File
+import kotlin.coroutines.EmptyCoroutineContext
 import org.fcitx.fcitx5.android.utils.ImmutableGraph
 import org.fcitx.fcitx5.android.utils.Locales
 import org.fcitx.fcitx5.android.utils.appContext
@@ -420,9 +425,23 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     }
 
+    // Qiwo: RimeShadowGuard 挪动过旧副本后，就绪时强制全量部署一次
+    @Volatile private var pendingRimeDeploy = false
+
     private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
         override fun nativeStartup() {
             DataManager.sync()
+            // Qiwo: fcitx 起来前清理用户目录里遮蔽共享数据的旧副本（挪进备份目录），
+            // 有挪动则在就绪后强制全量重新部署，让内置数据更新真正生效
+            val shadowed = runCatching {
+                RimeShadowGuard.run(File(DataManager.dataDir, "usr/share/rime-data"), QiwoSync.rimeUserDir)
+            }.onFailure { Timber.w(it, "RimeShadowGuard failed") }.getOrDefault(0)
+            if (shadowed > 0) {
+                pendingRimeDeploy = true
+                ContextCompat.getMainExecutor(context).execute {
+                    context.toast(context.getString(R.string.qiwo_shadowed_moved, shadowed))
+                }
+            }
             val locale = Locales.fcitxLocale
             val dataDir = DataManager.dataDir.absolutePath
             val plugins = DataManager.getLoadedPlugins()
@@ -542,7 +561,16 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
         when (event) {
-            is FcitxEvent.ReadyEvent -> lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_READY)
+            is FcitxEvent.ReadyEvent -> {
+                lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_READY)
+                if (pendingRimeDeploy) {
+                    pendingRimeDeploy = false
+                    // 排进 fcitx 事件循环，不在 Ready 回调里重入引擎
+                    dispatcher.dispatch(EmptyCoroutineContext) {
+                        JNI.setFcitxAddonSubConfig("rime", "deploy", RawConfig())
+                    }
+                }
+            }
             is FcitxEvent.IMChangeEvent -> inputMethodEntryCached = event.data
             is FcitxEvent.StatusAreaEvent -> {
                 val (actions, im) = event.data

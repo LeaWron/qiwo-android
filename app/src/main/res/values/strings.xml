@@ -364,4 +364,5 @@
     <string name="qiwo_update_failed">Update check failed: %s</string>
     <string name="qiwo_auto_check_update">Auto check for updates</string>
     <string name="qiwo_auto_check_update_summary">Check the release feed when opening this settings app, at most once a day. The keyboard itself never accesses the network.</string>
+    <string name="qiwo_shadowed_moved">Moved %d stale copies that shadowed the bundled input data into a backup folder; redeploying Rime…</string>
 </resources>
