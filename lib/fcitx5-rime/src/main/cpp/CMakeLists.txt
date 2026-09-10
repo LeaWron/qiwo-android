@@ -65,4 +65,6 @@ install(DIRECTORY "${FROST_DIR}/"
         PATTERN ".github" EXCLUDE
         PATTERN "tools" EXCLUDE
         PATTERN "README.md" EXCLUDE
+        # Qiwo: 桌面版平台层（express_editor）只给桌面打包覆盖用，移动端不装
+        PATTERN "qiwo_platform.desktop.yaml" EXCLUDE
         )
