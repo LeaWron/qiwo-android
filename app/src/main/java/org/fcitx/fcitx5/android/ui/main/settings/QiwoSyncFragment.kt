@@ -226,6 +226,7 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
             return
         }
         lifecycleScope.withLoadingDialog(ctx) {
+            QiwoSync.withExclusiveTask {
             val webDav = org.fcitx.fcitx5.android.qiwo.sync.WebDavClient(
                 url,
                 config.username.takeIf { it.isNotBlank() },
@@ -241,6 +242,7 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
             } else {
                 org.fcitx.fcitx5.android.daemon.FcitxDaemon.startFcitx()
                 ctx.toast(getString(R.string.qiwo_sync_apply_platform_none))
+            }
             }
         }
     }

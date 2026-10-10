@@ -98,7 +98,12 @@ object QiwoSync {
 
         val connection = FcitxDaemon.connect(javaClass.name)
         try {
-            connection.runOnReady { setAddonSubConfig("rime", "qiwo-begin-sync") }
+            connection.runOnReady {
+                setAddonSubConfig("rime", "qiwo-begin-sync")
+                check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Lease")?.value?.equals("True", ignoreCase = true) == true) {
+                    "输入法正执行其他维护任务，请稍后重试"
+                }
+            }
             ensureInstallationId(config.deviceId)
             if (withUserDict && mode != SyncMode.Pull) {
                 try { nativeOperation(connection, "qiwo-export") }
@@ -215,7 +220,12 @@ object QiwoSync {
         }
         val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").findByName("Protocol")?.value }
         check(protocol == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级" }
-        connection.runOnReady { setAddonSubConfig("rime", operation) }
+        connection.runOnReady {
+            setAddonSubConfig("rime", operation)
+            check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Operation")?.value == operation) {
+                "输入法正执行其他维护任务，请稍后重试"
+            }
+        }
         suspend fun waitSafely(): Boolean {
             while (true) {
                 when (status()) {
@@ -268,6 +278,8 @@ object QiwoSync {
     }
 
     fun syncResultText(): String = SyncChanges.resultText(rimeUserDir)
+
+    suspend fun <T> withExclusiveTask(block: suspend () -> T): T = syncGate.withLock { block() }
 
     fun pendingChanges(): SyncChanges.Pending = SyncChanges.pending(rimeUserDir)
 

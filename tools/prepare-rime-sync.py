@@ -11,6 +11,8 @@ pos=s.index('class RimeEngine final');s=s[:pos]+'''FCITX_CONFIGURATION(
     QiwoSyncStatus,
     fcitx::Option<std::string> phase{this, "Phase", "", "idle"};
     fcitx::Option<bool> quiet{this, "Quiet", "", false};
+    fcitx::Option<std::string> operation{this, "Operation", "", ""};
+    fcitx::Option<bool> lease{this, "Lease", "", false};
     fcitx::Option<std::string> protocol{this, "Protocol", "", "qiwo-sync-apply-v1"};);
 
 '''+s[pos:]
@@ -36,7 +38,7 @@ a=s.index('void RimeEngine::keyEvent(');pos=s.index('{',a)+1;s=s[:pos]+'''
 needle='''    } else if (path == "sync") {''';assert needle in s;s=s.replace(needle,'''    } else if (path == "qiwo-export" || path == "qiwo-merge" || path == "qiwo-deploy") {
         qiwoSyncStart(path);
     } else if (path == "qiwo-begin-sync") {
-        if (qiwoLease_) return;
+        if (qiwoLease_ || qiwoDictionaryBusy() || qiwoQueued_.size()) return;
         qiwoLease_ = true;
     } else if (path == "qiwo-end-sync") {
         qiwoLease_ = false;
@@ -62,7 +64,7 @@ a=s.index('RimeEngine::~RimeEngine()');pos=s.index('{',a)+1;s=s[:pos]+'''
 pos=s.index('void RimeEngine::setSubConfig(')
 s=s[:pos]+'''const Configuration *RimeEngine::getSubConfig(const std::string &path) const {
     if (path == "qiwo-sync-state") {
-        qiwoStatus_.quiet.setValue(qiwoInputIdle());return &qiwoStatus_;
+        qiwoStatus_.quiet.setValue(qiwoInputIdle());qiwoStatus_.lease.setValue(qiwoLease_);return &qiwoStatus_;
     }
     return nullptr;
 }
@@ -86,7 +88,7 @@ bool RimeEngine::qiwoInputIdle() const {
 void RimeEngine::qiwoSyncStart(const std::string &operation) {
     const auto stage = *qiwoStatus_.phase;
     if (stage == "exporting" || stage == "merging" || stage == "waiting-export" || stage == "waiting-merge" || stage == "waiting-deploy" || stage == "deploying") return;
-    qiwoQueued_ = operation;
+    qiwoQueued_ = operation;qiwoStatus_.operation.setValue(operation);
     qiwoStatus_.phase.setValue(operation == "qiwo-export" ? "waiting-export" : operation == "qiwo-deploy" ? "waiting-deploy" : "waiting-merge");
     qiwoTimer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 100000, 0,
         [this](EventSourceTime *event, uint64_t) {
@@ -104,7 +106,7 @@ void RimeEngine::qiwoSyncTick() {
         releaseAllSession(false);api_->cleanup_all_sessions();qiwoDone_ = qiwoFailed_ = false;
         if (stage == "waiting-deploy") {
             qiwoStatus_.phase.setValue("deploying");auto *api = api_;
-            if (!api_->start_maintenance(true)) { qiwoStatus_.phase.setValue("failed");return; }
+            if (!api_->start_maintenance(true)) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed");return; }
             qiwoExport_ = std::async(std::launch::async, [api] {
                 api->join_maintenance_thread();return api->deploy_config_file("fcitx5.yaml", "config_version") != 0;
             });
@@ -113,13 +115,17 @@ void RimeEngine::qiwoSyncTick() {
             qiwoExport_ = std::async(std::launch::async, [api] { return qiwo_rime_export_own_snapshots(api) != 0; });
         } else {
             qiwoStatus_.phase.setValue("merging");
-            if (!api_->sync_user_data()) qiwoStatus_.phase.setValue("failed");
+            if (!api_->sync_user_data()) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed"); }
         }
     } else if (stage == "exporting" || stage == "deploying") {
         if ((stage != "deploying" || qiwoDone_) && qiwoExport_.valid() && qiwoExport_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-            qiwoStatus_.phase.setValue(qiwoExport_.get() && !qiwoFailed_ ? "succeeded" : "failed");
+        {
+            const auto ok = qiwoExport_.get() && !qiwoFailed_;
+            qiwoQueued_.clear();qiwoStatus_.phase.setValue(ok ? "succeeded" : "failed");
+            if (ok && stage == "deploying") { updateAppOptions();updateSchemaMenu();refreshStatusArea(0); }
+        }
     } else if (stage == "merging" && qiwoDone_ && !api_->is_maintenance_mode()) {
-        api_->join_maintenance_thread();qiwoStatus_.phase.setValue(qiwoFailed_ ? "failed" : "succeeded");
+        api_->join_maintenance_thread();qiwoQueued_.clear();qiwoStatus_.phase.setValue(qiwoFailed_ ? "failed" : "succeeded");
     }
 }
 
