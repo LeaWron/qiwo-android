@@ -6,7 +6,7 @@ if target.exists(): shutil.rmtree(target)
 shutil.copytree(source, target, ignore=shutil.ignore_patterns('.git'))
 shutil.copy2(core / 'native/rime_sync.h', target / 'src/qiwo-rime-sync-native.h')
 p=target/'src/rimeengine.h';s=p.read_text()
-s=s.replace('#include <cstdint>','#include <cstdint>\n#include <future>',1)
+s=s.replace('#include <cstdint>','#include <cstdint>\n#include <future>\n#include <fcitx-utils/misc.h>',1)
 pos=s.index('class RimeEngine final');s=s[:pos]+'''FCITX_CONFIGURATION(
     QiwoSyncStatus,
     fcitx::Option<std::string> phase{this, "Phase", "", "idle"};
@@ -19,6 +19,7 @@ pos=s.index('class RimeEngine final');s=s[:pos]+'''FCITX_CONFIGURATION(
 s=s.replace('    const Configuration *getConfig() const override { return &config_; }','''    const Configuration *getConfig() const override { return &config_; }
     const Configuration *getSubConfig(const std::string &path) const override;
     bool qiwoInputIdle() const;
+    void qiwoInputActivity() { qiwoLastInput_ = now(CLOCK_MONOTONIC); }
     bool qiwoDictionaryBusy() const { const auto phase = *qiwoStatus_.phase; return phase == "exporting" || phase == "merging" || phase == "deploying"; }
     void qiwoSyncTick();
     void qiwoSyncStart(const std::string &operation);''',1)
@@ -140,3 +141,10 @@ s=s[:pos]+"\n    if (qiwoLease_) return;\n"+s[pos:]
 p.write_text(s)
 
 p=target/'src/rimestate.cpp';s=p.read_text().replace('RimeSessionId RimeState::session(bool requestNewSession) {', 'RimeSessionId RimeState::session(bool requestNewSession) {\n    if (engine_->qiwoDictionaryBusy()) return 0;', 1);p.write_text(s)
+
+import re
+p=target/'src/rimestate.cpp';s=p.read_text()
+for method in ['keyEvent', 'selectCandidate', 'deleteCandidate']:
+    s,count=re.subn(r'(void RimeState::'+method+r'\([^;{}]*\)\s*\{)', r'\1\n    engine_->qiwoInputActivity();',s,count=1)
+    assert count==1,method
+p.write_text(s)
