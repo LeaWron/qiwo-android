@@ -41,6 +41,12 @@ set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(QIWO_ANDROID_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
 set(QIWO_RIME_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/qiwo-rime-safe-sync")
+# Changing the patch or shared native helpers must invalidate restored .cxx staging.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${QIWO_ANDROID_ROOT}/tools/prepare-rime-sync.py"
+  "${QIWO_ANDROID_ROOT}/qiwo-sync-core/native/rime_sync.h")
+file(GLOB_RECURSE QIWO_RIME_UPSTREAM_INPUTS CONFIGURE_DEPENDS "${RIME_PLUGIN_SRC}/fcitx5-rime/src/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${QIWO_RIME_UPSTREAM_INPUTS})
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${QIWO_ANDROID_ROOT}/tools/prepare-rime-sync.py"
   "${RIME_PLUGIN_SRC}/fcitx5-rime" "${QIWO_RIME_PATCHED}" "${QIWO_ANDROID_ROOT}/qiwo-sync-core"
   RESULT_VARIABLE QIWO_RIME_PATCH_RESULT)

@@ -437,7 +437,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                 RimeShadowGuard.run(File(DataManager.dataDir, "usr/share/rime-data"), QiwoSync.rimeUserDir)
             }.onFailure { Timber.w(it, "RimeShadowGuard failed") }.getOrDefault(0)
             if (shadowed > 0) {
-                pendingRimeDeploy = true
+                // Pending downloaded configuration must remain unapplied across restarts.
+                pendingRimeDeploy = runCatching {
+                    org.fcitx.fcitx5.android.qiwo.sync.SyncChanges.pending(QiwoSync.rimeUserDir).deploy.isEmpty()
+                }.getOrDefault(false)
                 ContextCompat.getMainExecutor(context).execute {
                     context.toast(context.getString(R.string.qiwo_shadowed_moved, shadowed))
                 }

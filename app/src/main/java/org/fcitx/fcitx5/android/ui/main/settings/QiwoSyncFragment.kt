@@ -7,6 +7,10 @@ package org.fcitx.fcitx5.android.ui.main.settings
 import android.os.Bundle
 import android.text.InputType
 import android.widget.EditText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.qiwo.sync.SyncChanges
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.setPadding
 import androidx.lifecycle.lifecycleScope
@@ -29,6 +33,27 @@ import splitties.dimensions.dp
 class QiwoSyncFragment : PreferenceFragmentCompat() {
 
     private var config: WebDavConfig = WebDavConfig()
+    private var pending = SyncChanges.Pending(emptyList(), emptyList(), emptyList())
+    private var resultText = "正在读取处理结果"
+    private var pendingRevision = 0
+
+    override fun onResume() {
+        super.onResume()
+        refreshPending()
+    }
+
+    private fun refreshPending() {
+        val revision = ++pendingRevision
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { QiwoSync.pendingChanges() to QiwoSync.syncResultText() }
+            }
+            if (!isAdded || revision != pendingRevision) return@launch
+            result.onSuccess { (changes, text) -> pending = changes;resultText = text }
+                .onFailure { resultText = "读取待处理记录失败：${it.message ?: "请检查用户目录"}" }
+            rebuildScreen()
+        }
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         config = QiwoSync.loadConfig()
@@ -72,9 +97,8 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
                     getString(R.string.qiwo_sync_interval_summary, config.autoSyncMinutes)
                 ) { editSyncInterval() }
             }
-            val pending = QiwoSync.pendingChanges()
             addCategory("同步待处理") {
-                addPreference("最近处理结果", QiwoSync.syncResultText())
+                addPreference("最近处理结果", resultText)
                 addPreference("查看变更文件", "待合并 ${pending.merge.map { it.path }.distinct().size} 个；待部署 ${pending.deploy.map { it.path }.distinct().size} 个") {
                     AlertDialog.Builder(requireContext()).setTitle("变更文件")
                         .setMessage((pending.merge.map { "待合并：${it.path}（${it.operation}）" } +
@@ -184,22 +208,28 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private fun runSync(mode: SyncMode) {
-        val ctx = requireContext()
-        lifecycleScope.withLoadingDialog(ctx) {
-            val summary = QiwoSync.run(mode)
-            ctx.toast(summary.toDisplayString())
-            rebuildScreen()
-        }
+    private fun runSync(mode: SyncMode) = runSyncTask { QiwoSync.run(mode).toDisplayString() }
+
+    private fun runPending(deploy: Boolean) = runSyncTask {
+        if (deploy) QiwoSync.deployPending() else QiwoSync.mergePending()
     }
 
-    private fun runPending(deploy: Boolean) {
+    private fun runSyncTask(action: suspend () -> String) {
         val ctx = requireContext()
-        lifecycleScope.withLoadingDialog(ctx) {
-            try { ctx.toast(if (deploy) QiwoSync.deployPending() else QiwoSync.mergePending()) }
-            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        val dialog = AlertDialog.Builder(ctx).setTitle("同步任务")
+            .setMessage("等待输入空闲后执行；网络传输期间可以正常输入。")
+            .setNegativeButton("取消", null).setCancelable(false).create()
+        dialog.show()
+        val task = lifecycleScope.launch {
+            try { ctx.toast(withContext(Dispatchers.IO) { action() }) }
+            catch (_: kotlinx.coroutines.CancellationException) { ctx.toast("任务已取消，已下载内容和待处理状态已保留") }
             catch (error: Exception) { ctx.toast(error.message ?: "操作失败，待处理记录已保留") }
-            finally { rebuildScreen() }
+            finally { dialog.dismiss();if (isAdded) refreshPending() }
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            it.isEnabled = false
+            dialog.setMessage("正在取消；已开始的词库写入会等待安全结束。")
+            task.cancel()
         }
     }
 

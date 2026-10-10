@@ -65,6 +65,9 @@ object SyncChanges {
         }
         val changes = File(root, ".qiwo-sync/applied-changes").listFiles()?.filter { it.extension == "json" }?.mapNotNull { file ->
             val event = JSONObject(file.readText());val id = event.getString("id");val path = event.getString("path")
+            require(id.matches(Regex("[a-f0-9]{64}")) && path.isNotBlank() && !File(path).isAbsolute &&
+                path.split('/').none { it == ".." || it == "." || it.isEmpty() } &&
+                File(root, path).canonicalPath.startsWith(root.canonicalPath + File.separator)) { "Invalid sync change record" }
             if (id in acknowledged || (!event.optBoolean("committed") && hash(File(root, path)) != event.optString("afterHash").takeUnless { it == "null" || it.isEmpty() })) null
             else Change(id, path, event.getString("purpose"), event.getString("operation"))
         }.orEmpty()
@@ -83,6 +86,8 @@ object SyncChanges {
     fun complete(root: File, token: String, outcome: String) {
         require(token.matches(Regex("[a-f0-9]{64}")) && outcome in setOf("succeeded", "failed", "cancelled"))
         val file = File(root, ".qiwo-sync/apply-tasks/$token.json");val task = JSONObject(file.readText())
+        val captured = task.getJSONArray("changes")
+        require((0 until captured.length()).all { captured.getString(it).matches(Regex("[a-f0-9]{64}")) }) { "Invalid apply receipt" }
         check(task.getString("outcome") == "running");write(file, task.put("outcome", outcome))
         if (outcome == "succeeded") {
             val ids = task.getJSONArray("changes");for (i in 0 until ids.length()) File(root, ".qiwo-sync/applied-changes/${ids.getString(i)}.json").delete()

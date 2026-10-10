@@ -116,7 +116,7 @@ void RimeEngine::qiwoSyncTick() {
             qiwoExport_ = std::async(std::launch::async, [api] { return qiwo_rime_export_own_snapshots(api) != 0; });
         } else {
             qiwoStatus_.phase.setValue("merging");
-            if (!api_->sync_user_data()) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed"); }
+            if (!qiwo_rime_start_snapshot_merge(api_)) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed"); }
         }
     } else if (stage == "exporting" || stage == "deploying") {
         if ((stage != "deploying" || qiwoDone_) && qiwoExport_.valid() && qiwoExport_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -147,4 +147,10 @@ p=target/'src/rimestate.cpp';s=p.read_text()
 for method in ['keyEvent', 'selectCandidate', 'deleteCandidate']:
     s,count=re.subn(r'(void RimeState::'+method+r'\([^;{}]*\)\s*\{)', r'\1\n    engine_->qiwoInputActivity();',s,count=1)
     assert count==1,method
+p.write_text(s)
+
+# Native local-word sync also uses the safe idle reservation.
+p=target/'src/rimeengine.cpp';s=p.read_text()
+a=s.index('void RimeEngine::sync(');b=s.index('void RimeEngine::updateActionsForSchema(',a)
+s=s[:a]+'void RimeEngine::sync(bool userTriggered) {\n    (void)userTriggered;\n    if (!qiwoLease_) qiwoSyncStart("qiwo-merge");\n}\n\n'+s[b:]
 p.write_text(s)

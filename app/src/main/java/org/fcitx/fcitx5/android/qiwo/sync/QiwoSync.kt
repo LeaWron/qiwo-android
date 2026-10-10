@@ -200,6 +200,12 @@ object QiwoSync {
             if (pending.review.isNotEmpty()) summary = summary.copy(messages = summary.messages + "有未知文件或设备备份缓存需要检查用途")
             notifyPendingDeployment()
             return summary
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Timber.w(error, "safe sync task did not finish")
+            return SyncSummary(mode = mode, deviceId = config.deviceId,
+                errors = listOf(error.message ?: "同步任务未完成，待处理记录已保留"))
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
