@@ -31,7 +31,7 @@ class FileSelectorContractTest {
      * 只改一边，另一个仓库下次构建就会红——这正是目的：两份副本必须一起动。
      */
     private val casesSha256 =
-        "bbaaa8a30b0a1d1d9844b8c3b29003ddbef0708c58203f2cfe45eaa7cf757da6"
+        "52249476ba41ed6bf2663ab8c6171d757ec66f2885786edc71642be7b50d74f3"
 
     @Test
     fun sharedContractFileIsUnchangedOnBothSides() {

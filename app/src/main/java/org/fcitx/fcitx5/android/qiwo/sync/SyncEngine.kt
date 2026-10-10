@@ -38,29 +38,56 @@ class SyncEngine {
                 errors = listOf("RemoteUrl is required for WebDAV sync.")
             )
         }
-        when (request.mode) {
-            SyncMode.Push -> push(request)
-            SyncMode.Pull -> pull(request)
-            SyncMode.Sync -> sync(request)
+        val before = if (request.dryRun) emptySet() else SyncChanges.pending(request.rimeUserDir).let { (it.merge + it.deploy + it.review).map { c -> c.id }.toSet() }
+        if (!request.dryRun) { request.rimeUserDir.mkdirs();SyncChanges.fileResult(request.rimeUserDir, "running") }
+        try {
+            val summary = when (request.mode) {
+                SyncMode.Push -> push(request)
+                SyncMode.Pull -> pull(request)
+                SyncMode.Sync -> sync(request)
+            }
+            if (request.dryRun) summary else {
+                SyncChanges.fileResult(request.rimeUserDir, if (summary.hasErrors) "failed" else "succeeded")
+                SyncChanges.updateHint(request.rimeUserDir)
+                val pending = SyncChanges.pending(request.rimeUserDir)
+                summary.copy(appliedChanges = (pending.merge + pending.deploy + pending.review).filter { it.id !in before })
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            if (!request.dryRun) SyncChanges.fileResult(request.rimeUserDir, "cancelled")
+            throw cancel
+        } catch (error: Exception) {
+            if (!request.dryRun) SyncChanges.fileResult(request.rimeUserDir, "failed")
+            throw error
         }
+    }
+
+    /** Run before native export/import too, so deleted foreign caches are not imported. */
+    suspend fun prepare(request: SyncRequest) = withContext(Dispatchers.IO) {
+        if (request.dryRun) return@withContext
+        val webDav = WebDavClient(requireNotNull(request.remoteUrl), request.username, request.password)
+        val remote = readRemoteManifest(webDav)
+        // An absent manifest means a new remote, not proof that cached files were deleted.
+        if (remote !== SyncManifest.Empty) SnapshotCache.prune(request, webDav, remote)
     }
 
     private suspend fun push(request: SyncRequest): SyncSummary {
         val webDav = WebDavClient(request.remoteUrl!!, request.username, request.password)
         if (!request.dryRun) webDav.ensureRootAsync()
 
+        val remoteManifest = readRemoteManifest(webDav)
+        if (!request.dryRun && remoteManifest !== SyncManifest.Empty) SnapshotCache.prune(request, webDav, remoteManifest)
         val localFiles = scanLocalFiles(request.rimeUserDir)
         var uploaded = 0
         val errors = mutableListOf<String>()
 
-        val plan = localFiles.keys.sorted().map { TransferAction.Upload(it) }
+        val plan = localFiles.keys.filter { !SnapshotCache.foreign(it, request.deviceId) }.sorted().map { TransferAction.Upload(it) }
         val outcomes = executePlan(request, webDav, plan)
         for (action in plan) {
             if (outcomes[action.path] == true) uploaded++
             else errors.add("upload failed: ${action.path}")
         }
 
-        val manifest = createManifest(request, localFiles)
+        val manifest = createManifest(request, SnapshotCache.published(localFiles, remoteManifest.files, request.deviceId))
         if (!request.dryRun && errors.isEmpty()) {
             writeLocalManifest(request.rimeUserDir, manifest)
             webDav.putBytesAsync(
@@ -77,6 +104,7 @@ class SyncEngine {
     private suspend fun pull(request: SyncRequest): SyncSummary {
         val webDav = WebDavClient(request.remoteUrl!!, request.username, request.password)
         val remoteManifest = readRemoteManifest(webDav)
+        if (!request.dryRun && remoteManifest !== SyncManifest.Empty) SnapshotCache.prune(request, webDav, remoteManifest)
         var downloaded = 0
         var skipped = 0
         val errors = mutableListOf<String>()
@@ -110,6 +138,7 @@ class SyncEngine {
 
         val previousManifest = readLocalManifest(request.rimeUserDir)
         val remoteManifest = readRemoteManifest(webDav)
+        if (!request.dryRun && remoteManifest !== SyncManifest.Empty) SnapshotCache.prune(request, webDav, remoteManifest)
         val localFiles = scanLocalFiles(request.rimeUserDir)
         var uploaded = 0
         var downloaded = 0
@@ -140,6 +169,12 @@ class SyncEngine {
                 (previousEntry == null || remoteEntry.sha256 != previousEntry.sha256)
 
             val action = when {
+                SnapshotCache.foreign(path, request.deviceId) -> when {
+                    remoteEntry == null -> null
+                    localEntry == null -> TransferAction.Download(path)
+                    else -> TransferAction.ResolveConflict(path)
+                }
+
                 localEntry != null && remoteEntry == null ->
                     TransferAction.Upload(path)
 
@@ -194,8 +229,8 @@ class SyncEngine {
             }
         }
 
-        if (!request.dryRun) {
-            val finalManifest = createManifest(request, scanLocalFiles(request.rimeUserDir))
+        if (!request.dryRun && errors.isEmpty()) {
+            val finalManifest = createManifest(request, SnapshotCache.published(scanLocalFiles(request.rimeUserDir), remoteManifest.files, request.deviceId))
             writeLocalManifest(request.rimeUserDir, finalManifest)
             webDav.putBytesAsync(
                 SyncConstants.REMOTE_MANIFEST, ManifestSerializer.toJsonBytes(finalManifest)
@@ -247,12 +282,13 @@ class SyncEngine {
                             is TransferAction.Upload ->
                                 webDav.putFileAsync(action.path, target)
 
-                            is TransferAction.Download ->
-                                webDav.getFileAsync(action.path, target)
-
-                            is TransferAction.ResolveConflict -> {
-                                backupLocalFile(request.rimeUserDir, action.path)
-                                webDav.getFileAsync(action.path, target)
+                            is TransferAction.Download, is TransferAction.ResolveConflict -> {
+                                if (action is TransferAction.ResolveConflict) backupLocalFile(request.rimeUserDir, action.path)
+                                val staged = File(request.rimeUserDir, ".qiwo-sync/downloads/${java.util.UUID.randomUUID()}")
+                                if (webDav.getFileAsync(action.path, staged)) {
+                                    SyncChanges.apply(request.rimeUserDir, action.path, staged, request.deviceId)
+                                    true
+                                } else false
                             }
                         }
                     }
@@ -324,7 +360,15 @@ class SyncEngine {
     /** 远端没有清单 = 该远端从未被同步过；清单损坏则报错，理由同上。 */
     private suspend fun readRemoteManifest(webDav: WebDavClient): SyncManifest {
         val bytes = webDav.getBytesAsync(SyncConstants.REMOTE_MANIFEST) ?: return SyncManifest.Empty
-        return runCatching { ManifestSerializer.fromJsonBytes(bytes) }
+        return runCatching {
+            val raw = org.json.JSONObject(String(bytes, Charsets.UTF_8))
+            require(raw.has("files") && raw.get("files") is org.json.JSONObject)
+            ManifestSerializer.fromJsonBytes(bytes).also { manifest ->
+                require(manifest.version == 1 && manifest.files.keys.all { path ->
+                    path.isNotEmpty() && path.split('/').all { it.isNotEmpty() && it != "." && it != ".." && !it.contains('\\') && !it.contains(':') && it.none(Char::isISOControl) }
+                } && manifest.files.all { (path, entry) -> entry.relativePath == path })
+            }
+        }
             .getOrElse {
                 throw CorruptManifestException(
                     "远端同步清单已损坏：${SyncConstants.REMOTE_MANIFEST}——在服务器上删除它可重新发布", it

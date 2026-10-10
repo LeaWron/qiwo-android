@@ -38,7 +38,16 @@ set_target_properties(Rime_static PROPERTIES
 
 set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
 set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
-add_subdirectory("${RIME_PLUGIN_SRC}/fcitx5-rime" fcitx5-rime)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_filename_component(QIWO_ANDROID_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
+set(QIWO_RIME_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/qiwo-rime-safe-sync")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${QIWO_ANDROID_ROOT}/tools/prepare-rime-sync.py"
+  "${RIME_PLUGIN_SRC}/fcitx5-rime" "${QIWO_RIME_PATCHED}" "${QIWO_ANDROID_ROOT}/qiwo-sync-core"
+  RESULT_VARIABLE QIWO_RIME_PATCH_RESULT)
+if(NOT QIWO_RIME_PATCH_RESULT EQUAL 0)
+  message(FATAL_ERROR "Qiwo native safe-sync source preparation failed")
+endif()
+add_subdirectory("${QIWO_RIME_PATCHED}" fcitx5-rime)
 
 # Qiwo: ship qiwo-rime-data as the shared rime data (product schema set),
 # instead of the upstream plugin's luna-pinyin base data. Installed with

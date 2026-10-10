@@ -113,6 +113,9 @@ class WebDavClient(
                     }
                 }
                 true
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                staging.delete()
+                throw cancel
             } catch (e: Exception) {
                 Timber.w(e, "webdav get $remotePath failed")
                 staging.delete()

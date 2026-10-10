@@ -72,6 +72,19 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
                     getString(R.string.qiwo_sync_interval_summary, config.autoSyncMinutes)
                 ) { editSyncInterval() }
             }
+            val pending = QiwoSync.pendingChanges()
+            addCategory("同步待处理") {
+                addPreference("最近处理结果", QiwoSync.syncResultText())
+                addPreference("查看变更文件", "待合并 ${pending.merge.map { it.path }.distinct().size} 个；待部署 ${pending.deploy.map { it.path }.distinct().size} 个") {
+                    AlertDialog.Builder(requireContext()).setTitle("变更文件")
+                        .setMessage((pending.merge.map { "待合并：${it.path}（${it.operation}）" } +
+                            pending.deploy.map { "待部署：${it.path}（${it.operation}）" } +
+                            pending.review.map { "请检查：${it.path}（${it.operation}）" }).joinToString("\n").ifEmpty { "没有待处理变更" })
+                        .setPositiveButton(android.R.string.ok, null).show()
+                }
+                if (pending.merge.isNotEmpty()) addPreference("重试合并词库", "等待至少 5 秒无输入后合并") { runPending(false) }
+                if (pending.deploy.isNotEmpty()) addPreference("立即部署 Rime", "等待输入空闲后应用配置、方案与基础词典") { runPending(true) }
+            }
             addCategory(getString(R.string.qiwo_sync_actions)) {
                 addPreference(R.string.qiwo_sync_test) { runProbe() }
                 addPreference(
@@ -176,16 +189,25 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
         lifecycleScope.withLoadingDialog(ctx) {
             val summary = QiwoSync.run(mode)
             ctx.toast(summary.toDisplayString())
+            rebuildScreen()
         }
     }
 
-    private fun SyncSummary.toDisplayString(): String =
-        if (hasErrors) getString(R.string.qiwo_sync_result_error, errors.first(), errors.size)
-        else buildString {
-            append(getString(R.string.qiwo_sync_result_ok, uploaded, downloaded, conflictsBackedUp))
-            messages.lastOrNull { it == getString(R.string.qiwo_sync_platform_newer_hint) }
-                ?.let { append("\n"); append(it) }
+    private fun runPending(deploy: Boolean) {
+        val ctx = requireContext()
+        lifecycleScope.withLoadingDialog(ctx) {
+            try { ctx.toast(if (deploy) QiwoSync.deployPending() else QiwoSync.mergePending()) }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (error: Exception) { ctx.toast(error.message ?: "操作失败，待处理记录已保留") }
+            finally { rebuildScreen() }
         }
+    }
+
+    private fun SyncSummary.toDisplayString(): String = buildString {
+        append(if (hasErrors) getString(R.string.qiwo_sync_result_error, errors.first(), errors.size)
+            else getString(R.string.qiwo_sync_result_ok, uploaded, downloaded, conflictsBackedUp))
+        messages.forEach { append("\n");append(it) }
+    }
 
     private fun confirmApplyPlatform() {
         val ctx = requireContext()

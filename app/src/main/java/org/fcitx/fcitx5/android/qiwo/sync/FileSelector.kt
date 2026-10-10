@@ -22,10 +22,13 @@ object FileSelector {
     // .bin 已覆盖 .table.bin / .reverse.bin；.qiwo-part 是下载中断留下的暂存文件
     private val excludedExtensions = listOf(".bin", SyncConstants.STAGING_SUFFIX)
     private val excludedSuffixes = listOf(".userdb")
+    // Rime 导出也会把这两项复制到 sync/<id>/，仍应保留为设备本地状态。
+    private val excludedFiles = setOf("user.yaml", "installation.yaml", "qiwo-corrector-debug.txt")
 
     fun shouldSync(relativePath: String): Boolean {
         val path = relativePath.replace('\\', '/').trimStart('/')
         val lower = path.lowercase()
+        if (lower.substringAfterLast('/') in excludedFiles) return false
 
         if (excludedDirectories.any { lower.startsWith(it) }) return false
         // 排除路径中含 .userdb 的目录段

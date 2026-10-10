@@ -5,6 +5,8 @@
 package org.fcitx.fcitx5.android.qiwo.sync
 
 import android.os.Build
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
@@ -13,11 +15,13 @@ import java.io.File
 /**
  * Qiwo 同步编排：
  * 1. 对齐 installation.yaml 的 installation_id 与 device-id（与桌面端一致）
- * 2. 触发 rime `sync_user_data`（导出本机词典快照到 sync/<device-id>/）
+ * 2. 等待输入空闲，安全导出本机词典快照到 sync/<device-id>/
  * 3. 执行 WebDAV 文件级同步（含 sync/ 快照交换）
- * 4. 再次触发 rime `sync_user_data`（合并各设备快照进本机词典）
+ * 4. 仅有其他设备的学习快照变化时再次等待空闲并合并；配置变化保留为待部署
  */
 object QiwoSync {
+
+    private val syncGate = Mutex()
 
     val rimeUserDir: File
         get() = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "data/rime")
@@ -81,7 +85,9 @@ object QiwoSync {
     suspend fun run(
         mode: SyncMode,
         withUserDict: Boolean = true
-    ): SyncSummary {
+    ): SyncSummary = syncGate.withLock { runLocked(mode, withUserDict) }
+
+    private suspend fun runLocked(mode: SyncMode, withUserDict: Boolean): SyncSummary {
         val config = loadConfig()
         if (!config.isConfigured) {
             return SyncSummary(
@@ -90,20 +96,15 @@ object QiwoSync {
             )
         }
 
-        val idChanged = ensureInstallationId(config.deviceId)
-
         val connection = FcitxDaemon.connect(javaClass.name)
         try {
-            if (withUserDict) {
-                runCatching {
-                    if (idChanged) {
-                        // 运行中的 rime 按启动时的旧 installation_id 缓存了同步目录，
-                        // 改写 installation.yaml 后需先 deploy 重新加载
-                        connection.runOnReady { setAddonSubConfig("rime", "deploy") }
-                    }
-                    // 导出本机词典快照到 sync/<installation_id>/
-                    connection.runOnReady { setAddonSubConfig("rime", "sync") }
-                }.onFailure { Timber.w(it, "rime pre-sync failed") }
+            connection.runOnReady { setAddonSubConfig("rime", "qiwo-begin-sync") }
+            ensureInstallationId(config.deviceId)
+            if (withUserDict && mode != SyncMode.Pull) {
+                try { nativeOperation(connection, "qiwo-export") }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (error: Exception) { return SyncSummary(mode = mode, deviceId = config.deviceId,
+                    errors = listOf(error.message ?: "本机词库导出失败，未开始网络同步")) }
             }
 
             // 引擎现在会为「清单损坏」和「远端读取失败」抛异常，而不是把它们
@@ -122,7 +123,8 @@ object QiwoSync {
                         mode = mode
                     )
                 )
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
                 Timber.w(e, "sync aborted")
                 SyncSummary(
                     mode = mode,
@@ -171,16 +173,33 @@ object QiwoSync {
                 }
             }
 
-            if (withUserDict && mode != SyncMode.Push && !summary.hasErrors) {
-                // 合并拉下来的各设备快照；随后重新部署使配置类变更生效
-                runCatching {
-                    connection.runOnReady { setAddonSubConfig("rime", "sync") }
-                    connection.runOnReady { setAddonSubConfig("rime", "deploy") }
-                }.onFailure { Timber.w(it, "rime post-sync failed") }
+            if (withUserDict && mode != SyncMode.Push && SyncChanges.pending(rimeUserDir).merge.isNotEmpty()) {
+                val token = SyncChanges.begin(rimeUserDir, "merge")
+                try {
+                    nativeOperation(connection, "qiwo-merge")
+                    SyncChanges.complete(rimeUserDir, token, "succeeded")
+                    summary = summary.copy(messages = summary.messages + "词库合并完成")
+                } catch (cancel: NativeOperationCancelled) {
+                    SyncChanges.complete(rimeUserDir, token, if (cancel.completed) "succeeded" else "cancelled")
+                    throw cancel
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    SyncChanges.complete(rimeUserDir, token, "cancelled");throw cancel
+                } catch (error: Exception) {
+                    SyncChanges.complete(rimeUserDir, token, "failed")
+                    summary = summary.copy(errors = summary.errors + "文件已同步，词库尚未合并：${error.message ?: "导入失败"}")
+                }
             }
+            val pending = SyncChanges.pending(rimeUserDir)
+            if (pending.deploy.isNotEmpty()) summary = summary.copy(messages = summary.messages +
+                "另有 ${pending.deploy.map { it.path }.distinct().size} 个配置、方案或词典文件更新，需手动部署后生效")
+            if (pending.review.isNotEmpty()) summary = summary.copy(messages = summary.messages + "有未知文件或设备备份缓存需要检查用途")
+            notifyPendingDeployment()
             return summary
         } finally {
-            FcitxDaemon.disconnect(javaClass.name)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                FcitxDaemon.disconnect(javaClass.name)
+            }
         }
     }
 
@@ -189,6 +208,85 @@ object QiwoSync {
      * `sync/<old-id>/` 快照迁移到 `sync/<device-id>/`（桌面端同款行为）。
      * @return installation_id 是否发生了变更（需要 rime 重新部署才生效）
      */
+    private class NativeOperationCancelled(val completed: Boolean) : kotlinx.coroutines.CancellationException("Native operation cancelled after safe completion")
+    private suspend fun nativeOperation(connection: org.fcitx.fcitx5.android.daemon.FcitxConnection, operation: String) {
+        suspend fun status(): String = connection.runOnReady {
+            getAddonSubConfig("rime", "qiwo-sync-state").findByName("Phase")?.value ?: error("输入法不支持安全同步，请升级齐我输入法")
+        }
+        val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").findByName("Protocol")?.value }
+        check(protocol == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级" }
+        connection.runOnReady { setAddonSubConfig("rime", operation) }
+        suspend fun waitSafely(): Boolean {
+            while (true) {
+                when (status()) {
+                    "succeeded" -> return true
+                    "failed", "cancelled" -> return false
+                    "idle" -> error("原生词库任务未开始")
+                }
+                kotlinx.coroutines.delay(100)
+            }
+        }
+        try {
+            check(waitSafely()) { "原生词库任务失败，待处理记录已保留" }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            val completed = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                connection.runOnReady { setAddonSubConfig("rime", "qiwo-cancel") }
+                waitSafely()
+            }
+            throw NativeOperationCancelled(completed)
+        }
+    }
+
+    suspend fun mergePending(): String = syncGate.withLock {
+        if (SyncChanges.pending(rimeUserDir).merge.isEmpty()) return@withLock "没有待合并的学习快照"
+        val connection = FcitxDaemon.connect(javaClass.name)
+        val token = SyncChanges.begin(rimeUserDir, "merge")
+        try {
+            nativeOperation(connection, "qiwo-merge");SyncChanges.complete(rimeUserDir, token, "succeeded");"词库合并完成"
+        } catch (cancel: NativeOperationCancelled) {
+            SyncChanges.complete(rimeUserDir, token, if (cancel.completed) "succeeded" else "cancelled");throw cancel
+        } catch (error: Exception) {
+            SyncChanges.complete(rimeUserDir, token, "failed");throw error
+        } finally { FcitxDaemon.disconnect(javaClass.name) }
+    }
+
+    private fun notifyPendingDeployment() {
+        val newFiles = SyncChanges.claimDeploymentNotification(rimeUserDir)
+        if (newFiles == 0) return
+        try {
+            val channel = "qiwo-pending-deployment"
+            val manager = appContext.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+                android.app.NotificationChannel(channel, "Rime 待部署", android.app.NotificationManager.IMPORTANCE_LOW))
+            manager.notify(0x7150, androidx.core.app.NotificationCompat.Builder(appContext, channel)
+                .setSmallIcon(org.fcitx.fcitx5.android.R.drawable.ic_baseline_sync_24)
+                .setContentTitle("Rime 配置或词典已更新")
+                .setContentText("有 $newFiles 个新变更需手动部署，请到齐我同步设置查看")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW).setOnlyAlertOnce(true)
+                .setAutoCancel(true).build())
+        } catch (error: SecurityException) { Timber.i(error, "Pending deployment notification permission unavailable") }
+    }
+
+    fun syncResultText(): String = SyncChanges.resultText(rimeUserDir)
+
+    fun pendingChanges(): SyncChanges.Pending = SyncChanges.pending(rimeUserDir)
+
+    suspend fun deployPending(): String = syncGate.withLock {
+        val connection = FcitxDaemon.connect(javaClass.name)
+        val token = SyncChanges.begin(rimeUserDir, "deploy")
+        try {
+            nativeOperation(connection, "qiwo-deploy")
+            SyncChanges.complete(rimeUserDir, token, "succeeded")
+            "部署完成"
+        } catch (cancel: NativeOperationCancelled) {
+            SyncChanges.complete(rimeUserDir, token, if (cancel.completed) "succeeded" else "cancelled")
+            throw cancel
+        } catch (error: Exception) {
+            SyncChanges.complete(rimeUserDir, token, "failed")
+            throw error
+        } finally { FcitxDaemon.disconnect(javaClass.name) }
+    }
+
     private fun ensureInstallationId(deviceId: String): Boolean {
         if (deviceId.isBlank()) return false
         // 净化后再写入：原样拼接会让引号/换行破坏 installation.yaml

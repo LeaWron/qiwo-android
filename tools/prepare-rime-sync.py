@@ -1,0 +1,136 @@
+"""Stage a pinned upstream Rime plugin and apply Qiwo's native sync controls."""
+from pathlib import Path
+import shutil, sys
+source, target, core = map(Path, sys.argv[1:4])
+if target.exists(): shutil.rmtree(target)
+shutil.copytree(source, target, ignore=shutil.ignore_patterns('.git'))
+shutil.copy2(core / 'native/rime_sync.h', target / 'src/qiwo-rime-sync-native.h')
+p=target/'src/rimeengine.h';s=p.read_text()
+s=s.replace('#include <cstdint>','#include <cstdint>\n#include <future>',1)
+pos=s.index('class RimeEngine final');s=s[:pos]+'''FCITX_CONFIGURATION(
+    QiwoSyncStatus,
+    fcitx::Option<std::string> phase{this, "Phase", "", "idle"};
+    fcitx::Option<bool> quiet{this, "Quiet", "", false};
+    fcitx::Option<std::string> protocol{this, "Protocol", "", "qiwo-sync-apply-v1"};);
+
+'''+s[pos:]
+s=s.replace('    const Configuration *getConfig() const override { return &config_; }','''    const Configuration *getConfig() const override { return &config_; }
+    const Configuration *getSubConfig(const std::string &path) const override;
+    bool qiwoInputIdle() const;
+    bool qiwoDictionaryBusy() const { const auto phase = *qiwoStatus_.phase; return phase == "exporting" || phase == "merging" || phase == "deploying"; }
+    void qiwoSyncTick();
+    void qiwoSyncStart(const std::string &operation);''',1)
+s=s.replace('private:\n', '''private:
+    mutable QiwoSyncStatus qiwoStatus_;
+    uint64_t qiwoLastInput_ = 0;
+    std::string qiwoQueued_;
+    bool qiwoDone_ = false, qiwoFailed_ = false, qiwoLease_ = false;
+    std::future<bool> qiwoExport_;
+    std::unique_ptr<EventSourceTime> qiwoTimer_;
+''',1);p.write_text(s)
+p=target/'src/rimeengine.cpp';s=p.read_text().replace('#include "rimeengine.h"','#include "rimeengine.h"\n#include "qiwo-rime-sync-native.h"\n#include <chrono>\n#include <fcitx-utils/misc.h>',1)
+a=s.index('void RimeEngine::keyEvent(');pos=s.index('{',a)+1;s=s[:pos]+'''
+    qiwoLastInput_ = now(CLOCK_MONOTONIC);
+    if (*qiwoStatus_.phase == "exporting" || *qiwoStatus_.phase == "merging" || *qiwoStatus_.phase == "deploying") return;
+'''+s[pos:]
+needle='''    } else if (path == "sync") {''';assert needle in s;s=s.replace(needle,'''    } else if (path == "qiwo-export" || path == "qiwo-merge" || path == "qiwo-deploy") {
+        qiwoSyncStart(path);
+    } else if (path == "qiwo-begin-sync") {
+        if (qiwoLease_) return;
+        qiwoLease_ = true;
+    } else if (path == "qiwo-end-sync") {
+        qiwoLease_ = false;
+    } else if (path == "qiwo-cancel") {
+        if (*qiwoStatus_.phase == "waiting-export" || *qiwoStatus_.phase == "waiting-merge" || *qiwoStatus_.phase == "waiting-deploy") {
+            qiwoQueued_.clear();qiwoStatus_.phase.setValue("cancelled");
+        }
+'''+needle,1)
+needle='''    if (messageType == "deploy") {''';assert needle in s;s=s.replace(needle,needle+'''
+        if (*qiwoStatus_.phase == "merging" || *qiwoStatus_.phase == "deploying") {
+            if (messageValue == "success" || messageValue == "failure") {
+                qiwoDone_ = true;qiwoFailed_ = messageValue == "failure";
+            }
+            return;
+        }
+''',1)
+s=s.replace('''    api_->start_maintenance(fullcheck);''','''    if (fullcheck || !qiwo_rime_has_pending_deployment(api_, api_->get_user_data_dir())) api_->start_maintenance(fullcheck);''',1)
+a=s.index('RimeEngine::~RimeEngine()');pos=s.index('{',a)+1;s=s[:pos]+'''
+    qiwoTimer_.reset();
+    if (qiwoExport_.valid()) qiwoExport_.wait();
+    if (*qiwoStatus_.phase == "merging") api_->join_maintenance_thread();
+'''+s[pos:]
+pos=s.index('void RimeEngine::setSubConfig(')
+s=s[:pos]+'''const Configuration *RimeEngine::getSubConfig(const std::string &path) const {
+    if (path == "qiwo-sync-state") {
+        qiwoStatus_.quiet.setValue(qiwoInputIdle());return &qiwoStatus_;
+    }
+    return nullptr;
+}
+bool RimeEngine::qiwoInputIdle() const {
+    if (qiwoDictionaryBusy()) return false;
+    if (api_->is_maintenance_mode() || now(CLOCK_MONOTONIC) - qiwoLastInput_ < 5000000) return false;
+    bool composing = false;
+    instance_->inputContextManager().foreach([&](InputContext *ic) {
+        auto *self = const_cast<RimeEngine*>(this);
+        auto *context = self->state(ic);
+        auto session = context ? context->session(false) : 0;
+        RIME_STRUCT(RimeContext, data);
+        if (session && api_->get_context(session, &data)) {
+            composing |= data.composition.length > 0 || data.menu.num_candidates > 0;
+            api_->free_context(&data);
+        }
+        return !composing;
+    });
+    return !composing;
+}
+void RimeEngine::qiwoSyncStart(const std::string &operation) {
+    const auto stage = *qiwoStatus_.phase;
+    if (stage == "exporting" || stage == "merging" || stage == "waiting-export" || stage == "waiting-merge" || stage == "waiting-deploy" || stage == "deploying") return;
+    qiwoQueued_ = operation;
+    qiwoStatus_.phase.setValue(operation == "qiwo-export" ? "waiting-export" : operation == "qiwo-deploy" ? "waiting-deploy" : "waiting-merge");
+    qiwoTimer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 100000, 0,
+        [this](EventSourceTime *event, uint64_t) {
+            qiwoSyncTick();const auto stage = *qiwoStatus_.phase;
+            if (stage == "exporting" || stage == "merging" || stage == "waiting-export" || stage == "waiting-merge" || stage == "waiting-deploy" || stage == "deploying") {
+                event->setNextInterval(100000);event->setOneShot();
+            }
+            return true;
+        });
+}
+void RimeEngine::qiwoSyncTick() {
+    auto stage = *qiwoStatus_.phase;
+    if (stage == "waiting-export" || stage == "waiting-merge" || stage == "waiting-deploy") {
+        if (!qiwoInputIdle()) return;
+        releaseAllSession(false);api_->cleanup_all_sessions();qiwoDone_ = qiwoFailed_ = false;
+        if (stage == "waiting-deploy") {
+            qiwoStatus_.phase.setValue("deploying");auto *api = api_;
+            if (!api_->start_maintenance(true)) { qiwoStatus_.phase.setValue("failed");return; }
+            qiwoExport_ = std::async(std::launch::async, [api] {
+                api->join_maintenance_thread();return api->deploy_config_file("fcitx5.yaml", "config_version") != 0;
+            });
+        } else if (stage == "waiting-export") {
+            qiwoStatus_.phase.setValue("exporting");auto *api = api_;
+            qiwoExport_ = std::async(std::launch::async, [api] { return qiwo_rime_export_own_snapshots(api) != 0; });
+        } else {
+            qiwoStatus_.phase.setValue("merging");
+            if (!api_->sync_user_data()) qiwoStatus_.phase.setValue("failed");
+        }
+    } else if (stage == "exporting" || stage == "deploying") {
+        if ((stage != "deploying" || qiwoDone_) && qiwoExport_.valid() && qiwoExport_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            qiwoStatus_.phase.setValue(qiwoExport_.get() && !qiwoFailed_ ? "succeeded" : "failed");
+    } else if (stage == "merging" && qiwoDone_ && !api_->is_maintenance_mode()) {
+        api_->join_maintenance_thread();qiwoStatus_.phase.setValue(qiwoFailed_ ? "failed" : "succeeded");
+    }
+}
+
+'''+s[pos:];p.write_text(s)
+
+# Native menu actions must not race the Kotlin network transaction.
+p=target/'src/rimeengine.cpp';s=p.read_text()
+a=s.index('void RimeEngine::deploy() {');b=s.index('void RimeEngine::sync(', a)
+s=s[:a]+"void RimeEngine::deploy() {\n    if (!qiwoLease_) qiwoSyncStart(\"qiwo-deploy\");\n}\n\n"+s[b:]
+a=s.index('void RimeEngine::sync(');pos=s.index('{',a)+1
+s=s[:pos]+"\n    if (qiwoLease_) return;\n"+s[pos:]
+p.write_text(s)
+
+p=target/'src/rimestate.cpp';s=p.read_text().replace('RimeSessionId RimeState::session(bool requestNewSession) {', 'RimeSessionId RimeState::session(bool requestNewSession) {\n    if (engine_->qiwoDictionaryBusy()) return 0;', 1);p.write_text(s)

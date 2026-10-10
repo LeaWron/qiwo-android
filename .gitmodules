@@ -60,3 +60,6 @@
 	path = lib/fcitx5-rime/src/main/data/qiwo-rime-data
 	url = https://github.com/LeaWron/qiwo-rime-data.git
 	branch = main
+[submodule "qiwo-sync-core"]
+	path = qiwo-sync-core
+	url = https://github.com/LeaWron/qiwo-sync-core.git

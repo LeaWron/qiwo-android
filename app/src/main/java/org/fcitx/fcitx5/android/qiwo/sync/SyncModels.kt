@@ -35,7 +35,8 @@ data class SyncSummary(
     val conflictsBackedUp: Int = 0,
     val skipped: Int = 0,
     val errors: List<String> = emptyList(),
-    val messages: List<String> = emptyList()
+    val messages: List<String> = emptyList(),
+    val appliedChanges: List<SyncChanges.Change> = emptyList()
 ) {
     val hasErrors: Boolean get() = errors.isNotEmpty()
 }

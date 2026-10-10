@@ -184,6 +184,55 @@ class SyncEngineTest {
         }
     }
 
+    @Test
+    fun pullRemovesCleanedForeignCacheAndKeepsOwnLearnedWords() {
+        store[SyncConstants.REMOTE_MANIFEST] = remoteManifest()
+        write("sync/old-device/dict.userdb.txt", "stale cache")
+        write("sync/test-device/dict.userdb.txt", "own snapshot")
+        write("dict.userdb/data", "learned words")
+        val summary = run(SyncMode.Pull)
+        Assert.assertFalse(summary.hasErrors)
+        Assert.assertFalse(File(userDir, "sync/old-device").exists())
+        Assert.assertEquals("learned words", File(userDir, "dict.userdb/data").readText())
+        Assert.assertTrue(File(userDir, "sync/test-device/dict.userdb.txt").exists())
+        Assert.assertTrue(File(userDir, ".qiwo-sync/cleanup-backups").walkTopDown().any { it.isFile && it.readText() == "stale cache" })
+    }
+
+    @Test
+    fun emptyCacheSubdirectoriesAreRemovedButUnselectedContentIsKept() {
+        store[SyncConstants.REMOTE_MANIFEST] = remoteManifest()
+        write("sync/old-device/nested/dict.userdb.txt", "stale cache")
+        write("sync/old-device/.keep", "unselected")
+        val summary = run(SyncMode.Pull)
+        Assert.assertFalse(summary.hasErrors)
+        Assert.assertFalse(File(userDir, "sync/old-device/nested").exists())
+        Assert.assertEquals("unselected", File(userDir, "sync/old-device/.keep").readText())
+        Assert.assertTrue(File(userDir, "sync").isDirectory)
+    }
+
+    @Test
+    fun foreignCachesNeverPublishButOwnDeviceMayReturnWithSameId() {
+        store["sync/active/dict.userdb.txt"] = "remote authority".toByteArray()
+        store[SyncConstants.REMOTE_MANIFEST] = remoteManifest("sync/active/dict.userdb.txt" to "remote authority")
+        write("sync/active/dict.userdb.txt", "changed cache")
+        write("sync/old-device/dict.userdb.txt", "stale cache")
+        write("sync/test-device/dict.userdb.txt", "returning owner")
+        val summary = run(SyncMode.Sync)
+        Assert.assertFalse(summary.hasErrors)
+        Assert.assertFalse(store.containsKey("sync/old-device/dict.userdb.txt"))
+        Assert.assertEquals("remote authority", String(store.getValue("sync/active/dict.userdb.txt")))
+        Assert.assertEquals("returning owner", String(store.getValue("sync/test-device/dict.userdb.txt")))
+        Assert.assertFalse(File(userDir, ".qiwo-sync/managed-v2.json").exists())
+    }
+
+    @Test
+    fun invalidRemoteManifestCannotAuthorizeCacheDeletion() {
+        store[SyncConstants.REMOTE_MANIFEST] = "{}".toByteArray()
+        write("sync/old-device/dict.userdb.txt", "preserve")
+        Assert.assertThrows(CorruptManifestException::class.java) { run(SyncMode.Pull) }
+        Assert.assertEquals("preserve", File(userDir, "sync/old-device/dict.userdb.txt").readText())
+    }
+
     /** 构造一份哈希与内容真实匹配的远端清单。 */
     private fun remoteManifest(vararg files: Pair<String, String>): ByteArray {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
