@@ -98,6 +98,9 @@ jobs:
             echo "BUILD_VERSION_NAME=${GITHUB_REF_NAME#android-v}" >> "$GITHUB_ENV"
           fi
 
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Build signed release APK
         env:
           SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
