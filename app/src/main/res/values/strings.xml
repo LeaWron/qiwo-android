@@ -330,7 +330,11 @@
     <string name="qiwo_sync_password">Password</string>
     <string name="qiwo_sync_device_id">Device ID</string>
     <string name="qiwo_sync_auto">Auto sync</string>
-    <string name="qiwo_sync_auto_summary">Sync every 6 hours when network is available</string>
+    <string name="qiwo_sync_auto_summary">Sync at the configured interval when network is available</string>
+    <string name="qiwo_sync_interval">Sync interval (minutes)</string>
+    <string name="qiwo_sync_interval_summary">%1$d minutes; background execution may be delayed by the system</string>
+    <string name="qiwo_sync_interval_hint">Enter at least 15 minutes. The system may delay syncing to save battery.</string>
+    <string name="qiwo_sync_interval_invalid">Enter a whole number of at least 15 minutes</string>
     <string name="qiwo_sync_actions">Actions</string>
     <string name="qiwo_sync_test">Test connection</string>
     <string name="qiwo_sync_now">Sync now</string>

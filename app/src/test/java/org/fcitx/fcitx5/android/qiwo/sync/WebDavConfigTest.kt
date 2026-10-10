@@ -59,6 +59,29 @@ class WebDavConfigTest {
         Assert.assertEquals(WebDavConfig(), WebDavConfig.load(internalDir))
     }
 
+    @Test
+    fun customAutoSyncIntervalSurvivesReload() {
+        val config = sample().copy(autoSyncMinutes = 45)
+        config.save(internalDir)
+        Assert.assertEquals(config, WebDavConfig.load(internalDir))
+    }
+
+    @Test
+    fun oldAndInvalidIntervalsKeepTheSixHourDefault() {
+        sample().save(internalDir)
+        val file = iniIn(internalDir)
+        val legacy = file.readText().lineSequence()
+            .filterNot { it.startsWith("auto_sync_minutes=") }.joinToString("\n")
+        for (value in listOf(null, "", "invalid", "0", "14", "-15", "999999999999")) {
+            file.writeText(legacy + (value?.let { "\nauto_sync_minutes=$it\n" } ?: ""))
+            val loaded = WebDavConfig.load(internalDir)
+            Assert.assertTrue(loaded.autoSync)
+            Assert.assertEquals(360, loaded.autoSyncMinutes)
+        }
+        file.writeText("$legacy\nauto_sync_minutes=15\n")
+        Assert.assertEquals(15, WebDavConfig.load(internalDir).autoSyncMinutes)
+    }
+
     /** 关键性质：迁移必须把外部存储上那份**删掉**，不是只停止写入。 */
     @Test
     fun migratesFromTheLegacyExternalLocationAndRemovesIt() {

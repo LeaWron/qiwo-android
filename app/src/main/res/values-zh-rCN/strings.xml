@@ -330,7 +330,11 @@
     <string name="qiwo_sync_password">密码</string>
     <string name="qiwo_sync_device_id">设备 ID</string>
     <string name="qiwo_sync_auto">自动同步</string>
-    <string name="qiwo_sync_auto_summary">有网络时每 6 小时同步一次</string>
+    <string name="qiwo_sync_auto_summary">有网络时按设置的间隔同步</string>
+    <string name="qiwo_sync_interval">同步间隔（分钟）</string>
+    <string name="qiwo_sync_interval_summary">%1$d 分钟；后台执行可能受系统调度延迟</string>
+    <string name="qiwo_sync_interval_hint">请输入至少 15 分钟。系统省电策略可能延迟同步。</string>
+    <string name="qiwo_sync_interval_invalid">请输入不小于 15 的整数分钟数</string>
     <string name="qiwo_sync_actions">操作</string>
     <string name="qiwo_sync_test">测试连接</string>
     <string name="qiwo_sync_now">立即同步</string>

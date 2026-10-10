@@ -15,7 +15,7 @@ import androidx.work.WorkerParameters
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
-/** 周期性 WebDAV 双向同步（有网络时每 6 小时）。 */
+/** 按用户设置的间隔执行 WebDAV 双向同步，系统可能延迟后台任务。 */
 class SyncWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
@@ -34,14 +34,17 @@ class SyncWorker(context: Context, params: WorkerParameters) :
             val wm = WorkManager.getInstance(context)
             val config = QiwoSync.loadConfig()
             if (config.isConfigured && config.autoSync) {
-                val request = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
+                val request = PeriodicWorkRequestBuilder<SyncWorker>(
+                    config.autoSyncMinutes.coerceAtLeast(WebDavConfig.MIN_AUTO_SYNC_MINUTES).toLong(),
+                    TimeUnit.MINUTES
+                )
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.CONNECTED)
                             .build()
                     )
                     .build()
-                wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                wm.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
             } else {
                 wm.cancelUniqueWork(WORK_NAME)
             }

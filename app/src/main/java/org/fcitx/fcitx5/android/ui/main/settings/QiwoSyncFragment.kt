@@ -25,7 +25,7 @@ import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.toast
 import splitties.dimensions.dp
 
-/** Qiwo WebDAV 同步设置页：配置存 rime/.qiwo-sync/webdav.ini，与桌面端一致。 */
+/** Qiwo WebDAV 同步设置页，配置保存到应用内部存储。 */
 class QiwoSyncFragment : PreferenceFragmentCompat() {
 
     private var config: WebDavConfig = WebDavConfig()
@@ -67,6 +67,10 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
                         true
                     }
                 })
+                addPreference(
+                    R.string.qiwo_sync_interval,
+                    getString(R.string.qiwo_sync_interval_summary, config.autoSyncMinutes)
+                ) { editSyncInterval() }
             }
             addCategory(getString(R.string.qiwo_sync_actions)) {
                 addPreference(R.string.qiwo_sync_test) { runProbe() }
@@ -123,6 +127,37 @@ class QiwoSyncFragment : PreferenceFragmentCompat() {
     private fun persist() {
         QiwoSync.saveConfig(config)
         SyncWorker.applySchedule(requireContext().applicationContext)
+    }
+
+    private fun editSyncInterval() {
+        val ctx = requireContext()
+        val editText = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(config.autoSyncMinutes.toString())
+            selectAll()
+            setPadding(dp(20))
+        }
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle(R.string.qiwo_sync_interval)
+            .setMessage(R.string.qiwo_sync_interval_hint)
+            .setView(editText)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val minutes = editText.text.toString().trim().toIntOrNull()
+                if (minutes == null || minutes < WebDavConfig.MIN_AUTO_SYNC_MINUTES) {
+                    editText.error = getString(R.string.qiwo_sync_interval_invalid)
+                } else {
+                    config = config.copy(autoSyncMinutes = minutes)
+                    persist()
+                    rebuildScreen()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun runProbe() {

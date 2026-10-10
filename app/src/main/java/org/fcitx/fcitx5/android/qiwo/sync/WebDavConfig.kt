@@ -25,7 +25,8 @@ data class WebDavConfig(
     val username: String = "",
     val password: String = "",
     val deviceId: String = "",
-    val autoSync: Boolean = false
+    val autoSync: Boolean = false,
+    val autoSyncMinutes: Int = DEFAULT_AUTO_SYNC_MINUTES
 ) {
     val isConfigured: Boolean get() = serverUrl.isNotBlank()
 
@@ -46,11 +47,15 @@ data class WebDavConfig(
                 appendLine("password=$password")
                 appendLine("device_id=$deviceId")
                 appendLine("auto_sync=${if (autoSync) "1" else "0"}")
+                appendLine("auto_sync_minutes=${autoSyncMinutes.coerceAtLeast(MIN_AUTO_SYNC_MINUTES)}")
             }
         )
     }
 
     companion object {
+        const val DEFAULT_AUTO_SYNC_MINUTES = 360
+        const val MIN_AUTO_SYNC_MINUTES = 15
+
         /**
          * @param configDir 内部存储里的配置目录
          * @param legacyDir 旧位置（rime 用户目录，外部存储）。传入时做一次性
@@ -89,7 +94,9 @@ data class WebDavConfig(
                 username = map["username"].orEmpty(),
                 password = map["password"].orEmpty(),
                 deviceId = map["device_id"].orEmpty(),
-                autoSync = map["auto_sync"] == "1"
+                autoSync = map["auto_sync"] == "1",
+                autoSyncMinutes = map["auto_sync_minutes"]?.toIntOrNull()
+                    ?.takeIf { it >= MIN_AUTO_SYNC_MINUTES } ?: DEFAULT_AUTO_SYNC_MINUTES
             )
         }
     }
