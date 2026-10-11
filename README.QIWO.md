@@ -122,6 +122,8 @@ Android 6.0+（minSdk 23，targetSdk 36）。单 APK 装完即用，内置白霜
 - **内置白霜数据**：随包分发（经 qiwo-rime-data 整理），不需要 plum 或手动导入。
 - **WebDAV 同步**：与 Windows / macOS / Linux 共用同一套同步协议（shared 层），
   可自托管，词库与配置跨设备同步。
+- **齐我助手**：设置 → Qiwo → 齐我助手，内置桌面端共享的界面与 Rust 管理核心，
+  无需另装插件；同步内容查看、清理、待合并和待部署状态使用共享实现。
 - **中英数字自动空格**：经 JNI 接入 `qiwo-input-format-core`，与桌面端同一份实现。
 - **应用内更新**：见下。
 - **品牌化**：包名、应用名、默认输入法组均为 Qiwo；系统输入法列表只保留单一条目。
@@ -131,8 +133,9 @@ Android 6.0+（minSdk 23，targetSdk 36）。单 APK 装完即用，内置白霜
 
 设置 → Qiwo → 检查更新。实现在
 [`UpdateChecker.kt`](app/src/main/java/org/fcitx/fcitx5/android/qiwo/update/UpdateChecker.kt)：
-直接查 GitHub Releases API 的 `android-v*` tag，下载对应 ABI 的 APK 后调起
-系统安装器——不跳浏览器。
+优先读取公开发布索引，必要时回退 GitHub Releases API；下载对应 ABI 的 APK
+后调起系统安装器——不跳浏览器。助手的更新入口也使用这一安装流程；
+Android 内置助手随输入法 APK 一起更新。
 
 打开设置界面时也会自动检查，24 小时节流；同一个版本提示过一次就不再重复提示。
 
@@ -151,7 +154,17 @@ Android 6.0+（minSdk 23，targetSdk 36）。单 APK 装完即用，内置白霜
 - `qiwo-dev-branch.yml`：main 与 `dev/**`、`feat/**`、`fix/**` 分支，只跑 ubuntu。
   上游的 `pull_request.yml` 是 ubuntu + macOS + Windows 四 OS 矩阵，在私有仓里
   跑一次就是几百计费分钟，所以另起了这一份，并补上上游矩阵里缺的单元测试。
-- `qiwo-release.yml`：只在 `android-v*` tag 上跑。
+- `qiwo-release.yml`：`android-v*` tag 发布正式版；手动运行生成签名候选包，
+  在普通分支上不会发布正式版。
+
+共享助手源码固定在 `qiwo-companion` 子模块提交。Android CI 使用
+`QIWO_COMPANION_SSH_KEY` 读取私有助手仓库；这是该仓库专用的只读部署密钥，
+与用于发布 APK 的 `QIWO_RELEASES_TOKEN` 分工不同。开发机需有助手仓库的读取权限。
+
+构建还需要 Python 3.11+ 与 Rust stable。Gradle 自动调用
+`tools/build-assistant.py`，按所选 ABI 编译 JNI 核心并打包共享界面；
+`tools/check-assistant-apks.py` 检查 APK 中的界面字节、核心 SHA-256、版本及源码提交。
+开发 CI 在 Android 15 模拟器上验证共享界面、JNI 版本与同步失败后的状态保留。
 
 上游的 `nix.yml` / `publish.yml` 监听的是 `master`（纯上游镜像分支），
 收不到 Qiwo 的改动。
