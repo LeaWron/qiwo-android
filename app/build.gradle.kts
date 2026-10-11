@@ -145,3 +145,34 @@ configurations {
         exclude(group = "com.louiscad.splitties", module = "splitties-systemservices")
     }
 }
+
+// Package the same pinned assistant UI and Rust core used by desktop hosts.
+val assistantSource = rootProject.file("qiwo-companion")
+val assistantAssets = layout.buildDirectory.dir("generated/qiwo-assistant/assets")
+val assistantLibraries = layout.buildDirectory.dir("generated/qiwo-assistant/jniLibs")
+val buildSharedAssistant by tasks.registering(Exec::class) {
+    inputs.property("assistantCommit", providers.exec {
+        commandLine("git", "-C", assistantSource, "rev-parse", "HEAD")
+    }.standardOutput.asText.map { it.trim() })
+    inputs.dir(assistantSource.resolve("dist"))
+    inputs.dir(assistantSource.resolve("mobile-core/src"))
+    inputs.file(assistantSource.resolve("mobile-core/Cargo.toml"))
+    inputs.file(assistantSource.resolve("mobile-core/Cargo.lock"))
+    inputs.dir(assistantSource.resolve("qiwo-sync-core/qiwo-sync/src"))
+    inputs.file(rootProject.file("tools/build-assistant.py"))
+    outputs.dir(assistantAssets)
+    outputs.dir(assistantLibraries)
+    doFirst {
+        commandLine("python3", rootProject.file("tools/build-assistant.py"),
+            "--source", assistantSource,
+            "--ndk", androidComponents.sdkComponents.ndkDirectory.get().asFile,
+            "--assets", assistantAssets.get().asFile,
+            "--libraries", assistantLibraries.get().asFile,
+            "--abis", (project.buildAbiOverride ?: Versions.supportedABIs.joinToString(",")))
+    }
+}
+android.sourceSets.named("main") {
+    assets.srcDir(assistantAssets)
+    jniLibs.srcDir(assistantLibraries)
+}
+tasks.named("preBuild") { dependsOn(buildSharedAssistant) }

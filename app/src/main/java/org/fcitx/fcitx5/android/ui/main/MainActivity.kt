@@ -42,6 +42,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var navController: NavController
 
+    override fun onResume() {
+        super.onResume()
+        org.fcitx.fcitx5.android.qiwo.update.UpdateChecker.resumeAfterInstaller(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

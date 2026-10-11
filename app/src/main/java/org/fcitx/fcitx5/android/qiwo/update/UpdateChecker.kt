@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.utils.toast
 import org.json.JSONArray
+import org.json.JSONObject
 import splitties.dimensions.dp
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.horizontalMargin
@@ -88,7 +89,11 @@ object UpdateChecker {
         val current = parseVersion(currentVersionName)
             ?: return@withContext Result.Failed("bad local version: $currentVersionName")
         val body = try {
-            fetch(RELEASES_API)
+            try {
+                val index = JSONObject(fetch("https://raw.githubusercontent.com/LeaWron/qiwo-releases/main/updates/releases.json"))
+                check(index.getInt("schema") == 1) { "Unsupported update index" }
+                index.getJSONArray("releases").toString()
+            } catch (_: Exception) { fetch(RELEASES_API) }
         } catch (e: Exception) {
             return@withContext Result.Failed(e.message ?: e.javaClass.simpleName)
         }
@@ -200,6 +205,10 @@ object UpdateChecker {
         builder.show()
     }
 
+    fun installFromAssistant(context: Context, scope: LifecycleCoroutineScope, result: Result.NewVersion) {
+        downloadAndInstall(context, scope, result)
+    }
+
     private fun downloadAndInstall(
         context: Context,
         scope: LifecycleCoroutineScope,
@@ -244,8 +253,17 @@ object UpdateChecker {
                         label.text = "$percent%"
                     }
                 }
+                dialog.setOnDismissListener(null)
                 dialog.dismiss()
-                installApk(context, apk)
+                org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask {
+                    org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.awaitInputIdle()
+                    withContext(Dispatchers.IO) {
+                        File(context.cacheDir,"qiwo-install-pending").writeText("pending")
+                        androidx.work.WorkManager.getInstance(context).cancelUniqueWork("qiwo-webdav-sync").result.get()
+                    }
+                    try { installApk(context, apk) }
+                    catch(error: Exception) { resumeAfterInstaller(context);throw error }
+                }
             } catch (e: Exception) {
                 dialog.dismiss()
                 if (e !is kotlinx.coroutines.CancellationException) {
@@ -314,6 +332,12 @@ object UpdateChecker {
             throw e
         } finally {
             conn.disconnect()
+        }
+    }
+
+    fun resumeAfterInstaller(context: Context) {
+        if (File(context.cacheDir,"qiwo-install-pending").delete()) {
+            org.fcitx.fcitx5.android.qiwo.sync.SyncWorker.applySchedule(context)
         }
     }
 

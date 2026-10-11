@@ -73,6 +73,17 @@ jobs:
           sudo apt update
           sudo apt install -y extra-cmake-modules gettext
 
+      - name: Shared assistant Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          sdkmanager --install "ndk;28.0.13004108"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            qiwo-companion/mobile-core/target
+          key: android-assistant-${{ runner.os }}-${{ hashFiles('qiwo-companion/mobile-core/Cargo.lock') }}
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:

@@ -63,3 +63,6 @@
 [submodule "qiwo-sync-core"]
 	path = qiwo-sync-core
 	url = https://github.com/LeaWron/qiwo-sync-core.git
+[submodule "qiwo-companion"]
+	path = qiwo-companion
+	url = https://github.com/LeaWron/qiwo-companion.git

@@ -142,6 +142,9 @@ class MainFragment : PaddingPreferenceFragment() {
                 )
             }
             addCategory("Qiwo") {
+                addPreference("齐我助手", "共享助手：同步、待处理变更、同步内容管理与更新") {
+                    navigateWithAnim(SettingsRoute.QiwoAssistant)
+                }
                 addDestinationPreference(
                     R.string.qiwo_sync_title,
                     R.drawable.ic_baseline_sync_24,

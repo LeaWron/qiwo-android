@@ -185,6 +185,9 @@ sealed class SettingsRoute : Parcelable {
     @Serializable
     data object PinyinCustomPhrase : SettingsRoute()
 
+    @Serializable
+    data object QiwoAssistant : SettingsRoute()
+
     companion object {
         fun createGraph(controller: NavController) = controller.createGraph(Index) {
             val ctx = controller.context
@@ -230,7 +233,10 @@ sealed class SettingsRoute : Parcelable {
             fragment<AdvancedSettingsFragment, Advanced> {
                 label = ctx.getString(R.string.advanced)
             }
-            fragment<QiwoSyncFragment, QiwoSync> {
+            fragment<org.fcitx.fcitx5.android.qiwo.assistant.AssistantFragment, QiwoAssistant> {
+                label = "齐我助手"
+            }
+            fragment<org.fcitx.fcitx5.android.qiwo.assistant.AssistantFragment, QiwoSync> {
                 label = ctx.getString(R.string.qiwo_sync_title)
             }
             fragment<DeveloperFragment, Developer> {

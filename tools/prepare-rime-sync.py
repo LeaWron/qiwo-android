@@ -36,7 +36,7 @@ a=s.index('void RimeEngine::keyEvent(');pos=s.index('{',a)+1;s=s[:pos]+'''
     qiwoLastInput_ = now(CLOCK_MONOTONIC);
     if (*qiwoStatus_.phase == "exporting" || *qiwoStatus_.phase == "merging" || *qiwoStatus_.phase == "deploying") return;
 '''+s[pos:]
-needle='''    } else if (path == "sync") {''';assert needle in s;s=s.replace(needle,'''    } else if (path == "qiwo-export" || path == "qiwo-merge" || path == "qiwo-deploy") {
+needle='''    } else if (path == "sync") {''';assert needle in s;s=s.replace(needle,'''    } else if (path == "qiwo-export" || path == "qiwo-merge" || path == "qiwo-deploy" || path == "qiwo-reload-device") {
         qiwoSyncStart(path);
     } else if (path == "qiwo-begin-sync") {
         if (qiwoLease_ || qiwoDictionaryBusy() || qiwoQueued_.size()) return;
@@ -90,7 +90,7 @@ void RimeEngine::qiwoSyncStart(const std::string &operation) {
     const auto stage = *qiwoStatus_.phase;
     if (stage == "exporting" || stage == "merging" || stage == "waiting-export" || stage == "waiting-merge" || stage == "waiting-deploy" || stage == "deploying") return;
     qiwoQueued_ = operation;qiwoStatus_.operation.setValue(operation);
-    qiwoStatus_.phase.setValue(operation == "qiwo-export" ? "waiting-export" : operation == "qiwo-deploy" ? "waiting-deploy" : "waiting-merge");
+    qiwoStatus_.phase.setValue(operation == "qiwo-export" ? "waiting-export" : (operation == "qiwo-deploy" || operation == "qiwo-reload-device") ? "waiting-deploy" : "waiting-merge");
     qiwoTimer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 100000, 0,
         [this](EventSourceTime *event, uint64_t) {
             qiwoSyncTick();const auto stage = *qiwoStatus_.phase;
@@ -107,6 +107,12 @@ void RimeEngine::qiwoSyncTick() {
         releaseAllSession(false);api_->cleanup_all_sessions();qiwoDone_ = qiwoFailed_ = false;
         if (stage == "waiting-deploy") {
             qiwoStatus_.phase.setValue("deploying");auto *api = api_;
+            if (qiwoQueued_ == "qiwo-reload-device") {
+                try { api_->finalize();rimeStart(false); }
+                catch (const std::exception &) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed");return; }
+                qiwoExport_ = std::async(std::launch::async, [api] { api->join_maintenance_thread();return true; });
+                return;
+            }
             if (!api_->start_maintenance(true)) { qiwoQueued_.clear();qiwoStatus_.phase.setValue("failed");return; }
             qiwoExport_ = std::async(std::launch::async, [api] {
                 api->join_maintenance_thread();return api->deploy_config_file("fcitx5.yaml", "config_version") != 0;

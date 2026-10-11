@@ -22,6 +22,7 @@ import java.io.File
 object QiwoSync {
 
     private val syncGate = Mutex()
+    fun isBusy(): Boolean = syncGate.isLocked
 
     val rimeUserDir: File
         get() = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "data/rime")
@@ -85,7 +86,9 @@ object QiwoSync {
     suspend fun run(
         mode: SyncMode,
         withUserDict: Boolean = true
-    ): SyncSummary = syncGate.withLock { runLocked(mode, withUserDict) }
+    ): SyncSummary = syncGate.withLock {
+        org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.track("sync", { !it.hasErrors }) { runLocked(mode, withUserDict) }
+    }
 
     private suspend fun runLocked(mode: SyncMode, withUserDict: Boolean): SyncSummary {
         val config = loadConfig()
@@ -106,6 +109,7 @@ object QiwoSync {
             }
             ensureInstallationId(config.deviceId)
             if (withUserDict && mode != SyncMode.Pull) {
+                org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase("waiting-export")
                 try { nativeOperation(connection, "qiwo-export") }
                 catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (error: Exception) { return SyncSummary(mode = mode, deviceId = config.deviceId,
@@ -117,8 +121,9 @@ object QiwoSync {
             // 重传，并发布一份丢掉其他设备条目的清单。这里转成 errors 上报：
             // 用户在设置页能看到，SyncWorker 会 Result.retry()，且因为
             // hasErrors 为真，后续的 platform 层推送不会带着坏状态继续。
+            org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase("network")
             var summary = try {
-                SyncEngine().execute(
+                org.fcitx.fcitx5.android.qiwo.assistant.SharedCore.sync(
                     SyncRequest(
                         deviceId = config.deviceId,
                         rimeUserDir = rimeUserDir,
@@ -179,6 +184,7 @@ object QiwoSync {
             }
 
             if (withUserDict && mode != SyncMode.Push && SyncChanges.pending(rimeUserDir).merge.isNotEmpty()) {
+                org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase("waiting-merge")
                 val token = SyncChanges.begin(rimeUserDir, "merge")
                 try {
                     nativeOperation(connection, "qiwo-merge")
@@ -234,7 +240,9 @@ object QiwoSync {
         }
         suspend fun waitSafely(): Boolean {
             while (true) {
-                when (status()) {
+                val phase = status()
+                org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase(phase)
+                when (phase) {
                     "succeeded" -> return true
                     "failed", "cancelled" -> return false
                     "idle" -> error("原生词库任务未开始")
@@ -285,11 +293,54 @@ object QiwoSync {
 
     fun syncResultText(): String = SyncChanges.resultText(rimeUserDir)
 
+    suspend fun awaitInputIdle() {
+        val connection=FcitxDaemon.connect(javaClass.name+".idle")
+        try {
+            while (!connection.runOnReady {
+                getAddonSubConfig("rime", "qiwo-sync-state").findByName("Quiet")?.value?.equals("True",ignoreCase=true)==true
+            }) kotlinx.coroutines.delay(100)
+        } finally { FcitxDaemon.disconnect(javaClass.name+".idle") }
+    }
+
+    /** A maintenance lease prevents independent native deploys while shared-core files are managed. */
+    suspend fun <T> withMaintenanceLease(block: suspend () -> T): T = syncGate.withLock {
+        val connection = FcitxDaemon.connect(javaClass.name + ".assistant")
+        try {
+            connection.runOnReady {
+                setAddonSubConfig("rime", "qiwo-begin-sync")
+                check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Lease")?.value?.equals("True", ignoreCase = true) == true) {
+                    "输入法正执行其他维护任务，请稍后重试"
+                }
+            }
+            block()
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                FcitxDaemon.disconnect(javaClass.name + ".assistant")
+            }
+        }
+    }
+
+    suspend fun saveConfigSafely(config: WebDavConfig) = syncGate.withLock {
+        val previous = loadConfig()
+        val next = config.copy(deviceId=safeDeviceId(config.deviceId.ifBlank { defaultDeviceId() }))
+        require(next.autoSyncMinutes >= WebDavConfig.MIN_AUTO_SYNC_MINUTES)
+        saveConfig(next)
+        SyncWorker.applySchedule(appContext)
+        if (previous.deviceId != next.deviceId) {
+            val connection = FcitxDaemon.connect(javaClass.name + ".device")
+            try {
+                ensureInstallationId(next.deviceId)
+                nativeOperation(connection, "qiwo-reload-device")
+            } finally { FcitxDaemon.disconnect(javaClass.name + ".device") }
+        }
+    }
+
     suspend fun <T> withExclusiveTask(block: suspend () -> T): T = syncGate.withLock { block() }
 
     fun pendingChanges(): SyncChanges.Pending = SyncChanges.pending(rimeUserDir)
 
-    suspend fun deployPending(): String = syncGate.withLock {
+    suspend fun deployPending(force: Boolean = false): String = syncGate.withLock {
         val connection = FcitxDaemon.connect(javaClass.name)
         val token = SyncChanges.begin(rimeUserDir, "deploy")
         try {
@@ -323,7 +374,7 @@ object QiwoSync {
             file.writeText(lines.joinToString("\n", postfix = "\n"))
             if (!oldId.isNullOrBlank()) migrateSyncDir(safeDeviceId(oldId), safeId)
             true
-        }.onFailure { Timber.w(it, "ensureInstallationId failed") }.getOrDefault(false)
+        }.onFailure { Timber.w(it, "ensureInstallationId failed") }.getOrThrow()
     }
 
     private fun migrateSyncDir(oldId: String, newId: String) {

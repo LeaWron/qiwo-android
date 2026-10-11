@@ -30,3 +30,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# JNI names and trusted shared-assistant Javascript transport are a fixed contract.
+-keep class org.fcitx.fcitx5.android.qiwo.assistant.SharedCore { *; }
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
