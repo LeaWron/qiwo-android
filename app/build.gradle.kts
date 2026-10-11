@@ -151,6 +151,7 @@ val assistantSource = rootProject.file("qiwo-companion")
 val assistantAssets = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/assets"))
 val assistantLibraries = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/jniLibs"))
 val buildSharedAssistant by tasks.registering(Exec::class) {
+    inputs.property("assistantAbis", project.buildAbiOverride ?: Versions.supportedABIs.joinToString(","))
     inputs.property("assistantCommit", providers.exec {
         commandLine("git", "-C", assistantSource, "rev-parse", "HEAD")
     }.standardOutput.asText.map { it.trim() })

@@ -131,13 +131,15 @@ jobs:
             app/.cxx
             lib/*/.cxx
             plugin/*/.cxx
-          key: qiwo-cxx-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
+          key: qiwo-cxx-v2-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
           restore-keys: |
             qiwo-cxx-${{ runner.os }}-
 
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest
 
+      - name: Build emulator test APKs
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PbuildABI=x86_64
       - name: Save shared assistant build cache
         if: steps.assistant-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -155,7 +157,7 @@ jobs:
             app/.cxx
             lib/*/.cxx
             plugin/*/.cxx
-          key: qiwo-cxx-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
+          key: qiwo-cxx-v2-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -169,7 +171,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.qiwo.assistant.AssistantIntegrationTest
+          script: ./gradlew :app:connectedDebugAndroidTest -PbuildABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.qiwo.assistant.AssistantIntegrationTest
       - name: Integration reports
         if: always()
         uses: actions/upload-artifact@v4
