@@ -20,6 +20,12 @@ TARGETS = {
 def build(source, ndk, assets, libraries, abis):
     source = source.resolve()
     core = source / 'mobile-core'
+    contract=json.loads((core/'commands.json').read_text())
+    import re
+    commands=(Path(__file__).resolve().parents[1]/'app/src/main/java/org/fcitx/fcitx5/android/qiwo/assistant/AssistantCommands.kt').read_text()
+    implemented=set(re.findall(r'"([a-z_]+)"\s*(?:,|->)',commands))
+    if not set(contract['commands']) <= implemented:
+        raise ValueError('Android adapter does not implement shared assistant contract: '+str(set(contract['commands'])-implemented))
     version = tomllib.loads((core / 'Cargo.toml').read_text())['package']['version']
     desktop_version = tomllib.loads((source / 'src-tauri/Cargo.toml').read_text())['package']['version']
     if version != desktop_version:
