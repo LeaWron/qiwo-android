@@ -25,6 +25,13 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     steps:
+      - name: Prepare runner storage
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          for directory in "$ANDROID_HOME"/ndk/*; do
+            if [ "$(basename "$directory")" != "28.0.13004108" ]; then sudo rm -rf "$directory"; fi
+          done
+          df -h .
       # 放在最前面：构建要 40 分钟，缺 secret 没必要等到最后才发现
       - name: Check signing secrets
         env:

@@ -33,6 +33,13 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
+      - name: Prepare runner storage
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          for directory in "$ANDROID_HOME"/ndk/*; do
+            if [ "$(basename "$directory")" != "28.0.13004108" ]; then sudo rm -rf "$directory"; fi
+          done
+          df -h .
       - name: Fetch source code
         uses: actions/checkout@v7
         with:
@@ -100,6 +107,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           sdkmanager --install "ndk;28.0.13004108"
       - uses: actions/cache@v4
+        id: assistant-cache
         with:
           path: |
             ~/.cargo/registry
@@ -116,6 +124,7 @@ jobs:
       # NDK 原生构建（librime / boost / opencc）不进 Gradle 依赖缓存，
       # 单独缓存 CMake 的 .cxx 中间产物，命中时省掉整轮 C++ 编译。
       - name: Cache native build
+        id: native-cache
         uses: actions/cache@v4
         with:
           path: |
@@ -129,6 +138,24 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest
 
+      - name: Save shared assistant build cache
+        if: steps.assistant-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            qiwo-companion/mobile-core/target
+          key: android-assistant-${{ runner.os }}-${{ hashFiles('qiwo-companion/mobile-core/Cargo.lock') }}
+      - name: Save native build cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            app/.cxx
+            lib/*/.cxx
+            plugin/*/.cxx
+          key: qiwo-cxx-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '**/build.gradle.kts') }}
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
