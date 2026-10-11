@@ -15,7 +15,9 @@ import org.json.JSONObject
 /** Platform capabilities for the shared assistant command contract. */
 class AssistantCommands(private val activity: Activity, private val lifecycle: LifecycleCoroutineScope) {
     private var update: UpdateChecker.Result.NewVersion? = null
-    private val metadata by lazy { JSONObject(activity.assets.open("assistant/source.json").bufferedReader().use { it.readText() }) }
+    private var assistantUpdate: UpdateChecker.Result.NewVersion? = null
+    private val component get() = AssistantPlugin.resolve(activity)
+    private val metadata get() = component.metadata
     private fun config(value: JSONObject): WebDavConfig {
         val minutes = value.optInt("autoSyncMinutes", 0)
         require(minutes == 0 || minutes >= WebDavConfig.MIN_AUTO_SYNC_MINUTES) { "定时同步间隔至少 15 分钟，0 表示关闭" }
@@ -32,9 +34,9 @@ class AssistantCommands(private val activity: Activity, private val lifecycle: L
         "frontend_info" -> {
             val info=SharedCore.invoke("core_info") as JSONObject
             check(info.getInt("api")==1 && info.getString("version")==metadata.getString("version") &&
-                info.getString("sourceCommit")==metadata.getString("sourceCommit")) { "助手组件版本不一致，请重新安装完整输入法" }
+                info.getString("sourceCommit")==metadata.getString("sourceCommit")) { "助手组件版本不一致，请重新安装助手插件" }
             JSONObject().put("frontend", "qiwo-android").put("imeVersion", BuildConfig.VERSION_NAME)
-                .put("companionVersion", metadata.getString("version")).put("userDir", QiwoSync.rimeUserDir.absolutePath)
+                .put("companionVersion", component.version.ifEmpty { metadata.getString("version") + "（内置）" }).put("userDir", QiwoSync.rimeUserDir.absolutePath)
                 .put("cleanupSupported", true).put("syncApplySupported", true).put("systemInstall", true)
         }
         "load_config" -> configJson(QiwoSync.loadConfig())
@@ -97,15 +99,33 @@ class AssistantCommands(private val activity: Activity, private val lifecycle: L
             }
         }
         "check_update" -> {
-            when(val result=UpdateChecker.check(BuildConfig.VERSION_NAME)) {
-                is UpdateChecker.Result.NewVersion -> {
-                    update=result
-                    JSONObject().put("ok",true).put("text", "齐我助手随 Android 应用更新。发现输入法 ${result.version}")
-                        .put("url", result.url).put("canInstall", result.apkUrl != null && result.apkSha256 != null).put("imeVersion",result.version)
+            val ime=UpdateChecker.check(BuildConfig.VERSION_NAME)
+            val assistant=UpdateChecker.check(AssistantPlugin.installedVersion(activity), "companion-android-v", arrayOf(org.fcitx.fcitx5.android.qiwo.update.ApkAbi.processAbi()))
+            update=ime as? UpdateChecker.Result.NewVersion
+            assistantUpdate=assistant as? UpdateChecker.Result.NewVersion
+            val text=listOf(when(assistant) {
+                is UpdateChecker.Result.NewVersion -> "发现助手插件 ${assistant.version}，可独立安装或更新"
+                is UpdateChecker.Result.UpToDate -> if(assistant.current=="0.0.0") "尚未安装助手插件；当前通道暂无可安装版本。测试版需在高级设置打开接收测试版更新" else "助手插件已是最新（${assistant.current}）"
+                is UpdateChecker.Result.Failed -> "助手更新检查失败：${assistant.message}"
+            },when(ime) {
+                is UpdateChecker.Result.NewVersion -> "发现输入法 ${ime.version}"
+                is UpdateChecker.Result.UpToDate -> "输入法已是最新（${ime.current}）"
+                is UpdateChecker.Result.Failed -> "输入法更新检查失败：${ime.message}"
+            }).joinToString("；")
+            JSONObject().put("ok",assistant !is UpdateChecker.Result.Failed && ime !is UpdateChecker.Result.Failed)
+                .put("text",text).apply {
+                    assistantUpdate?.let { put("companionVersion",it.version) }
+                    update?.let { put("imeVersion",it.version).put("url",it.url)
+                        .put("canInstall",it.apkUrl!=null && it.apkSha256!=null) }
                 }
-                is UpdateChecker.Result.UpToDate -> JSONObject().put("ok",true).put("text", "助手 ${metadata.getString("version")}；Android 输入法已是最新（${result.current}）")
-                is UpdateChecker.Result.Failed -> JSONObject().put("ok",false).put("text", result.message)
-            }
+        }
+        "self_update" -> {
+            check(!QiwoSync.isBusy() && !AssistantTasks.isRunning()) { "请等待同步或维护任务完成后更新助手" }
+            val latest=assistantUpdate ?: error("请先检查助手更新")
+            check(latest.version==args.getString("version")) { "助手更新版本已变化，请重新检查" }
+            withContext(Dispatchers.Main) { UpdateChecker.installFromAssistant(activity,lifecycle,latest) }
+            JSONObject().put("ok",true).put("awaitingConfirmation",true)
+                .put("text","助手插件下载已开始，请按系统提示确认安装；安装后重新打开助手即可使用新版。输入法 APK 不会替换。")
         }
         "install_ime_update" -> {
             val latest=update ?: error("请先检查更新")

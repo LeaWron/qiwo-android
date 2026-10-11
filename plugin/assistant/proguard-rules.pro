@@ -1,0 +1,1 @@
+-keep class org.fcitx.fcitx5.android.qiwo.assistant.SharedCore { *; }

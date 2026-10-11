@@ -11,7 +11,8 @@ root = Path(__file__).resolve().parents[1]
 source = root / 'qiwo-companion'
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
 version = tomllib.loads((source / 'mobile-core/Cargo.toml').read_text())['package']['version']
-files = list((root / 'app/build/outputs/apk' / sys.argv[1]).glob('*.apk'))
+module = sys.argv[2] if len(sys.argv)>2 else 'app'
+files = list((root / module / 'build/outputs/apk' / sys.argv[1]).glob('*.apk'))
 if not files:
     raise RuntimeError('No APKs found')
 for apk in files:

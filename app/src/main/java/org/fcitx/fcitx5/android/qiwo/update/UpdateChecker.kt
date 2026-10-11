@@ -57,14 +57,15 @@ object UpdateChecker {
             val url: String,
             val apkUrl: String?,
             val apkSize: Long,
-            val apkSha256: String?
+            val apkSha256: String?,
+            val packageName: String? = null
         ) : Result()
 
         data class UpToDate(val current: String) : Result()
         data class Failed(val message: String) : Result()
     }
 
-    suspend fun check(currentVersionName: String): Result = withContext(Dispatchers.IO) {
+    suspend fun check(currentVersionName: String, tagPrefix: String = TAG_PREFIX, supportedAbis: Array<String> = Build.SUPPORTED_ABIS): Result = withContext(Dispatchers.IO) {
         val body = try {
             try {
                 val index = JSONObject(fetch("https://raw.githubusercontent.com/LeaWron/qiwo-releases/main/updates/releases.json"))
@@ -75,11 +76,11 @@ object UpdateChecker {
             return@withContext Result.Failed(e.message ?: e.javaClass.simpleName)
         }
         selectRelease(body, currentVersionName,
-            AppPrefs.getInstance().advanced.qiwoReceivePreviewUpdates.getValue(), Build.SUPPORTED_ABIS)
+            AppPrefs.getInstance().advanced.qiwoReceivePreviewUpdates.getValue(), supportedAbis, tagPrefix)
     }
 
     internal fun selectRelease(body: String, currentVersionName: String, includePreviews: Boolean,
-                               supportedAbis: Array<String>): Result {
+                               supportedAbis: Array<String>, tagPrefix: String = TAG_PREFIX): Result {
         val current = ReleaseVersion.parse(currentVersionName)
             ?: return Result.Failed("bad local version: $currentVersionName")
         return try {
@@ -90,8 +91,8 @@ object UpdateChecker {
                 val rel = arr.getJSONObject(i)
                 if (rel.optBoolean("draft")) continue
                 val tag = rel.optString("tag_name")
-                if (!tag.startsWith(TAG_PREFIX)) continue
-                val name = tag.removePrefix(TAG_PREFIX)
+                if (!tag.startsWith(tagPrefix)) continue
+                val name = tag.removePrefix(tagPrefix)
                 val ver = ReleaseVersion.parse(name) ?: continue
                 if (!includePreviews && (rel.optBoolean("prerelease") || ver.isPre)) continue
                 if (bestVer != null && ver <= bestVer) continue
@@ -111,6 +112,7 @@ object UpdateChecker {
                         val rank = supportedAbis
                             .indexOfFirst { abi -> assetName.contains("-$abi-") }
                             .let { if (it < 0) supportedAbis.size else it }
+                        if (tagPrefix == "companion-android-v" && rank >= supportedAbis.size) continue
                         if (rank >= bestRank) continue
                         bestRank = rank
                         apkUrl = asset.optString("browser_download_url").ifEmpty { null }
@@ -119,13 +121,16 @@ object UpdateChecker {
                             .substringAfter("sha256:", "").ifEmpty { null }
                     }
                 }
+                if (tagPrefix == "companion-android-v" && (apkUrl == null || apkSize !in 1..64*1024*1024 ||
+                    apkSha256?.matches(Regex("[0-9a-fA-F]{64}")) != true)) continue
                 bestVer = ver
                 best = Result.NewVersion(
                     version = name,
                     url = rel.optString("html_url"),
                     apkUrl = apkUrl,
                     apkSize = apkSize,
-                    apkSha256 = apkSha256
+                    apkSha256 = apkSha256,
+                    packageName = if (tagPrefix == "companion-android-v") org.fcitx.fcitx5.android.qiwo.assistant.AssistantPlugin.packageName else null
                 )
             }
             when {
@@ -195,11 +200,14 @@ object UpdateChecker {
         downloadAndInstall(context, scope, result)
     }
 
+    private val downloading = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun downloadAndInstall(
         context: Context,
         scope: LifecycleCoroutineScope,
         nv: Result.NewVersion
     ) {
+        check(downloading.compareAndSet(false, true)) { "已有更新正在下载，请等待完成" }
         val androidStyles = AndroidStyles(context)
         lateinit var bar: ProgressBar
         lateinit var label: TextView
@@ -241,7 +249,9 @@ object UpdateChecker {
                 }
                 dialog.setOnDismissListener(null)
                 dialog.dismiss()
-                org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask {
+                if (nv.packageName != null) {
+                    org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask { installApk(context, apk) }
+                } else org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask {
                     org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.awaitInputIdle()
                     withContext(Dispatchers.IO) {
                         File(context.cacheDir,"qiwo-install-pending").writeText("pending")
@@ -260,7 +270,7 @@ object UpdateChecker {
                         )
                     )
                 }
-            }
+            } finally { downloading.set(false) }
         }
     }
 
@@ -273,6 +283,10 @@ object UpdateChecker {
         dir.deleteRecursively()
         dir.mkdirs()
         val dest = File(dir, "qiwo-${nv.version}.apk")
+        if (nv.packageName != null) {
+            val uri=Uri.parse(nv.apkUrl ?: error("助手更新缺少下载链接"))
+            check(uri.scheme=="https" && uri.host=="github.com" && uri.path?.startsWith("/LeaWron/qiwo-releases/releases/download/companion-android-v")==true) { "助手更新地址无效" }
+        }
         val conn = URL(nv.apkUrl!!).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
@@ -294,6 +308,7 @@ object UpdateChecker {
                         out.write(buf, 0, n)
                         digest.update(buf, 0, n)
                         done += n
+                        if (nv.packageName != null && done > nv.apkSize) error("助手下载超过发布大小")
                         if (total > 0) {
                             val percent = ((done * 100) / total).toInt()
                             if (percent != lastPercent) {
@@ -312,12 +327,40 @@ object UpdateChecker {
                 val hex = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!hex.equals(nv.apkSha256, ignoreCase = true)) error("sha256 mismatch")
             }
+            if (nv.packageName != null) verifyPluginApk(context, dest, nv)
             dest
         } catch (e: Exception) {
             dest.delete()
             throw e
         } finally {
             conn.disconnect()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyPluginApk(context: Context, file: File, release: Result.NewVersion) {
+        val pm=context.packageManager
+        val flags=android.content.pm.PackageManager.GET_SIGNATURES
+        val archive=pm.getPackageArchiveInfo(file.absolutePath, flags) ?: error("助手 APK 无效")
+        val host=pm.getPackageInfo(context.packageName, flags)
+        check(archive.packageName==release.packageName && archive.versionName==release.version) { "助手 APK 身份或版本不一致" }
+        check(archive.signatures?.toSet()==host.signatures?.toSet() && !host.signatures.isNullOrEmpty()) { "助手 APK 签名与输入法不一致" }
+        val installed=try { pm.getPackageInfo(release.packageName,0) } catch (_: android.content.pm.PackageManager.NameNotFoundException) { null }
+        check(installed==null || archive.versionCode>installed.versionCode) { "助手 APK 安装版本码未递增" }
+        java.util.zip.ZipFile(file).use { zip ->
+            val entry=zip.getEntry("assets/assistant/source.json") ?: error("助手 APK 缺少共享组件信息")
+            check(entry.size in 1..64*1024) { "助手 APK 元数据大小无效" }
+            val meta=JSONObject(zip.getInputStream(entry).bufferedReader().use { it.readText() })
+            check(meta.getInt("hostApi")==org.fcitx.fcitx5.android.qiwo.assistant.AssistantPlugin.HOST_API && meta.getInt("api")==1) { "助手需要新版输入法" }
+            check(meta.getString("version")==release.version.substringBefore('-')) { "助手 APK 共享版本不一致" }
+            val abi=ApkAbi.processAbi()
+            val library=zip.getEntry("lib/$abi/libqiwo_assistant_core.so") ?: error("助手 APK 架构不匹配")
+            check(library.size in 1..32*1024*1024) { "助手核心大小无效" }
+            val digest=MessageDigest.getInstance("SHA-256")
+            zip.getInputStream(library).use { input -> val buf=ByteArray(64*1024);while(true) {
+                val count=input.read(buf);if(count<0) break;digest.update(buf,0,count)
+            } }
+            check(digest.digest().joinToString("") { "%02x".format(it) }==meta.getJSONObject("libraries").getString(abi)) { "助手核心校验失败" }
         }
     }
 

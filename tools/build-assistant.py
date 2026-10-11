@@ -35,7 +35,7 @@ def build(source, ndk, assets, libraries, abis):
     tools = ndk.resolve() / 'toolchains/llvm/prebuilt' / host / 'bin'
     if not tools.is_dir():
         raise ValueError('Android NDK compiler directory is missing: ' + str(tools))
-    env = dict(os.environ, RUSTUP_TOOLCHAIN='stable', CARGO_BUILD_JOBS='4', QIWO_ASSISTANT_SOURCE_COMMIT=commit)
+    env = dict(os.environ, RUSTUP_TOOLCHAIN='stable', CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '4'), QIWO_ASSISTANT_SOURCE_COMMIT=commit)
     digests = {}
     for abi in abis:
         target, compiler = TARGETS[abi]
@@ -57,7 +57,7 @@ def build(source, ndk, assets, libraries, abis):
     directory.mkdir(parents=True, exist_ok=True)
     for name in ['index.html', 'mobile-host.js']:
         shutil.copy2(source/'dist'/name, directory/name)
-    (directory/'source.json').write_text(json.dumps({'version': version, 'sourceCommit': commit, 'api': 1, 'libraries': digests})+'\n')
+    (directory/'source.json').write_text(json.dumps({'version': version, 'sourceCommit': commit, 'api': 1, 'hostApi': 1, 'libraries': digests})+'\n')
 
 
 if __name__ == '__main__':

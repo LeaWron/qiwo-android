@@ -103,6 +103,10 @@ class PluginFragment : PaddingPreferenceFragment() {
 
     private fun createPreferenceScreen(): PreferenceScreen =
         preferenceManager.createPreferenceScreen(requireContext()).apply {
+            val assistant=org.fcitx.fcitx5.android.qiwo.assistant.AssistantPlugin.installedVersion(requireContext())
+            addPreference("齐我助手", if(assistant=="0.0.0") "独立插件尚未安装，点击打开助手后检查更新安装" else "独立插件 $assistant，点击打开管理或更新") {
+                startActivity(Intent(requireContext(),MainActivity::class.java).setAction("${org.fcitx.fcitx5.android.BuildConfig.APPLICATION_ID}.assistant.OPEN"))
+            }
             if (synced != detected) {
                 addPreference(R.string.plugin_needs_reload, icon = R.drawable.ic_baseline_info_24) {
                     DataManager.addOnNextSyncedCallback {

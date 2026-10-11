@@ -112,6 +112,10 @@ class MainActivity : AppCompatActivity() {
     private fun processIntent(intent: Intent?) {
         val action = intent?.action ?: return
         when (action) {
+            "${BuildConfig.APPLICATION_ID}.assistant.OPEN" -> {
+                navController.popBackStack(SettingsRoute.Index, false)
+                navController.navigateWithAnim(SettingsRoute.QiwoAssistant)
+            }
             Intent.ACTION_MAIN -> if (SetupActivity.shouldShowUp()) {
                 startActivity<SetupActivity>()
             }

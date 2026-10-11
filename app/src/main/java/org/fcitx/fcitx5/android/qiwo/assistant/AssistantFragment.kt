@@ -20,13 +20,19 @@ import java.io.ByteArrayInputStream
 /** Only packaged first-party HTML can access the assistant command bridge. */
 class AssistantFragment : Fragment() {
     private var web: WebView? = null
+    private var componentIdentity = ""
+    private var componentAssets: android.content.res.AssetManager? = null
     private val origin = "https://qiwo-assistant.invalid"
     private fun blocked() = WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val commands=AssistantCommands(requireActivity(), lifecycleScope)
-        val assets=requireContext().assets
+        val component=runCatching { AssistantPlugin.resolve(requireContext()) }.getOrElse { error ->
+            return android.widget.TextView(requireContext()).apply { text=error.message ?: "助手插件无法加载";setPadding(32,32,32,32) }
+        }
+        componentIdentity=component.identity
+        componentAssets=component.assets
         val view=WebView(requireContext())
         web=view
         view.settings.apply {
@@ -44,7 +50,7 @@ class AssistantFragment : Fragment() {
                 if(url.scheme!="https" || url.host!="qiwo-assistant.invalid" || request.method!="GET") return blocked()
                 val name=when(url.path) { "/"->"index.html";"/mobile-host.js"->"mobile-host.js";else->return blocked() }
                 val mime=if(name.endsWith(".js")) "text/javascript" else "text/html"
-                val bytes=assets.open("assistant/$name").use { it.readBytes() }
+                val bytes=componentAssets!!.open("assistant/$name").use { it.readBytes() }
                 return WebResourceResponse(mime,"UTF-8",200,"OK",mapOf("Content-Security-Policy" to
                     "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'; object-src 'none'"),ByteArrayInputStream(bytes))
             }
@@ -77,6 +83,16 @@ class AssistantFragment : Fragment() {
         },"QiwoAndroid")
         view.loadUrl("$origin/")
         return view
+    }
+    override fun onResume() {
+        super.onResume()
+        // The OS installer leaves the host APK intact. Re-entering the page selects the newly installed signed plugin.
+        val current=runCatching { AssistantPlugin.resolve(requireContext()).identity }.getOrNull()
+        if (current!=null && current!=componentIdentity && !org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.isBusy() && !AssistantTasks.isRunning()) {
+            componentAssets=AssistantPlugin.resolve(requireContext()).assets
+            componentIdentity=current
+            web?.reload()
+        }
     }
     override fun onDestroyView() {
         web?.apply { removeJavascriptInterface("QiwoAndroid");stopLoading();destroy() }

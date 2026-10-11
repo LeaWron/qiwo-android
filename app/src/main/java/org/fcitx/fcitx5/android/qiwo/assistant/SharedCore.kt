@@ -9,7 +9,13 @@ import org.json.JSONObject
 
 /** Calls the same Rust core used by the desktop assistant. No WebView-supplied paths or credentials. */
 object SharedCore {
-    init { System.loadLibrary("qiwo_assistant_core") }
+    private object Bundled { init { System.loadLibrary("qiwo_assistant_core") }
+        fun invoke(command: String, payload: String) = callNative(command, payload)
+    }
+    private fun call(command: String, payload: String): String {
+        val plugin = AssistantPlugin.resolve()
+        return if (plugin.call == null) Bundled.invoke(command, payload) else plugin.invoke(command, payload)
+    }
     @JvmStatic private external fun callNative(command: String, payload: String): String
 
     fun request(config: WebDavConfig, mode: SyncMode = SyncMode.Sync) = JSONObject()
@@ -21,7 +27,7 @@ object SharedCore {
 
     suspend fun invoke(command: String, args: JSONObject = JSONObject(), config: WebDavConfig = QiwoSync.loadConfig()): Any =
         withContext(Dispatchers.IO + NonCancellable) {
-            val result = JSONObject(callNative(command, JSONObject().put("request", request(config)).put("args", args).toString()))
+            val result = JSONObject(call(command, JSONObject().put("request", request(config)).put("args", args).toString()))
             check(result.getBoolean("ok")) { result.optString("error", "共享助手操作失败") }
             result.get("value")
         }
@@ -31,7 +37,7 @@ object SharedCore {
             password = syncRequest.password.orEmpty(), deviceId = syncRequest.deviceId)
         val payload = request(config, syncRequest.mode).put("rimeUserDir", syncRequest.rimeUserDir.absolutePath)
             .put("remoteUrl", syncRequest.remoteUrl ?: JSONObject.NULL).put("dryRun", syncRequest.dryRun)
-        val result = JSONObject(callNative("run_sync", JSONObject().put("request", payload).toString()))
+        val result = JSONObject(call("run_sync", JSONObject().put("request", payload).toString()))
         check(result.getBoolean("ok")) { result.optString("error", "文件同步失败，待处理状态已保留") }
         val value = result.getJSONObject("value")
         val messages = value.optJSONArray("messages")

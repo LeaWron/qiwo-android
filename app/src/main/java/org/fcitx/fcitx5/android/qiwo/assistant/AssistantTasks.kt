@@ -16,6 +16,8 @@ object AssistantTasks {
     private val terminal = setOf("succeeded", "failed", "cancelled", "interrupted")
     private val file: File get() = File(QiwoSync.rimeUserDir, ".qiwo-sync/assistant-native-task.json")
 
+    @Synchronized fun isRunning(): Boolean = active?.isActive == true
+
     @Synchronized fun snapshot(): JSONObject? {
         if (state == null && file.isFile) {
             val previous = JSONObject(file.readText())

@@ -1,0 +1,66 @@
+name: Android assistant plugin release
+on:
+  push:
+    tags: ['companion-android-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        default: '0.1.18-rc1'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+      - id: source
+        run: echo "commit=$(git ls-tree HEAD qiwo-companion | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: LeaWron/qiwo-companion
+          ref: ${{ steps.source.outputs.commit }}
+          path: qiwo-companion
+          ssh-key: ${{ secrets.QIWO_COMPANION_SSH_KEY }}
+          persist-credentials: false
+      - run: git -C qiwo-companion submodule update --init --recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: |
+          sdkmanager --install 'ndk;28.0.13004108' 'platforms;android-36' 'build-tools;36.1.0'
+          rustup toolchain install stable --profile minimal
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build signed independent APKs
+        env:
+          REQUESTED_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+          SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
+          SIGN_KEY_PWD: ${{ secrets.SIGN_KEY_PWD }}
+          SIGN_KEY_ALIAS: ${{ secrets.SIGN_KEY_ALIAS }}
+        run: |
+          test -n "$SIGN_KEY_BASE64" && test -n "$SIGN_KEY_PWD" && test -n "$SIGN_KEY_ALIAS"
+          VERSION=${REQUESTED_VERSION#companion-android-v}
+          python3 tools/check-plugin-version.py "$VERSION"
+          ./gradlew :plugin:assistant:assembleRelease -PassistantVersion="$VERSION"
+          python3 tools/check-assistant-apks.py release plugin/assistant
+          python3 tools/verify-plugin-apks.py "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qiwo-assistant-android
+          path: plugin/assistant/build/outputs/apk/release/*.apk
+      - name: Publish verified plugin
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.QIWO_RELEASES_TOKEN }}
+        run: |
+          flags=(--latest=false)
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" plugin/assistant/build/outputs/apk/release/*.apk "${flags[@]}" \
+            --repo LeaWron/qiwo-releases --title "齐我助手 Android $VERSION" \
+            --notes '独立助手插件 APK；需齐我输入法 0.2.11 或更新版本。助手内检查更新独立下载安装插件。'

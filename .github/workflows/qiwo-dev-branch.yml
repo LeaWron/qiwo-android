@@ -139,7 +139,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest
 
       - name: Build emulator test APKs
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PbuildABI=x86_64
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :plugin:assistant:assembleDebug -PbuildABI=x86_64
       - name: Save shared assistant build cache
         if: steps.assistant-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -171,7 +171,9 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: ./gradlew :app:connectedDebugAndroidTest -PbuildABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.qiwo.assistant.AssistantIntegrationTest
+          script: |
+            adb install -r plugin/assistant/build/outputs/apk/debug/*-x86_64-debug.apk
+            ./gradlew :app:connectedDebugAndroidTest -PbuildABI=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=org.fcitx.fcitx5.android.qiwo.assistant.AssistantIntegrationTest,org.fcitx.fcitx5.android.qiwo.assistant.AssistantPluginIntegrationTest
       - name: Integration reports
         if: always()
         uses: actions/upload-artifact@v4
