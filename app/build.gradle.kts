@@ -148,8 +148,8 @@ configurations {
 
 // Package the same pinned assistant UI and Rust core used by desktop hosts.
 val assistantSource = rootProject.file("qiwo-companion")
-val assistantAssets = layout.buildDirectory.dir("generated/qiwo-assistant/assets")
-val assistantLibraries = layout.buildDirectory.dir("generated/qiwo-assistant/jniLibs")
+val assistantAssets = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/assets"))
+val assistantLibraries = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/jniLibs"))
 val buildSharedAssistant by tasks.registering(Exec::class) {
     inputs.property("assistantCommit", providers.exec {
         commandLine("git", "-C", assistantSource, "rev-parse", "HEAD")
@@ -171,8 +171,8 @@ val buildSharedAssistant by tasks.registering(Exec::class) {
             "--abis", (project.buildAbiOverride ?: Versions.supportedABIs.joinToString(",")))
     }
 }
-android.sourceSets.named("main") {
-    assets.srcDir(assistantAssets)
-    jniLibs.srcDir(assistantLibraries)
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(buildSharedAssistant) { assistantAssets }
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(buildSharedAssistant) { assistantLibraries }
 }
 tasks.named("preBuild") { dependsOn(buildSharedAssistant) }
