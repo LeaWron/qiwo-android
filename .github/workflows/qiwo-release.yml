@@ -151,6 +151,9 @@ jobs:
       # 不信任「设了环境变量就一定签上了」：fromProjectEnv 任何一步出问题都只是
       # 静默返回 null，构建照样成功。这里用 apksigner 验真，并打出证书指纹——
       # 换了 keystore 会导致所有已安装用户升级失败，指纹留在日志里便于事后核对。
+      - name: Verify packaged shared assistant provenance
+        run: python3 tools/check-assistant-apks.py release
+
       - name: Verify APKs are signed
         run: |
           set -uo pipefail

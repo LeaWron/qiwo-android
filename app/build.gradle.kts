@@ -33,6 +33,8 @@ android {
         }
     }
 
+    packaging.jniLibs.keepDebugSymbols += "**/libqiwo_assistant_core.so"
+
     buildFeatures {
         viewBinding = true
         resValues = true

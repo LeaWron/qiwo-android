@@ -186,6 +186,9 @@ jobs:
           ./gradlew :app:assembleRelease
           ./gradlew :assembleReleasePlugins
 
+      - name: Verify packaged shared assistant provenance
+        run: python3 tools/check-assistant-apks.py release
+
       - name: Upload app
         uses: actions/upload-artifact@v7
         with:
