@@ -100,13 +100,9 @@ object QiwoSync {
         }
 
         val connection = FcitxDaemon.connect(javaClass.name)
+        var leaseHeld = false
         try {
-            connection.runOnReady {
-                setAddonSubConfig("rime", "qiwo-begin-sync")
-                check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Lease")?.value?.equals("True", ignoreCase = true) == true) {
-                    "输入法正执行其他维护任务，请稍后重试"
-                }
-            }
+            leaseHeld = connection.runOnReady { acquireSyncLease() }
             ensureInstallationId(config.deviceId)
             if (withUserDict && mode != SyncMode.Pull) {
                 org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase("waiting-export")
@@ -214,7 +210,7 @@ object QiwoSync {
                 errors = listOf(error.message ?: "同步任务未完成，待处理记录已保留"))
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
                 FcitxDaemon.disconnect(javaClass.name)
             }
         }
@@ -228,13 +224,13 @@ object QiwoSync {
     private class NativeOperationCancelled(val completed: Boolean) : kotlinx.coroutines.CancellationException("Native operation cancelled after safe completion")
     private suspend fun nativeOperation(connection: org.fcitx.fcitx5.android.daemon.FcitxConnection, operation: String) {
         suspend fun status(): String = connection.runOnReady {
-            getAddonSubConfig("rime", "qiwo-sync-state").findByName("Phase")?.value ?: error("输入法不支持安全同步，请升级齐我输入法")
+            getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Phase") ?: error("输入法不支持安全同步，请升级齐我输入法")
         }
-        val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").findByName("Protocol")?.value }
+        val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Protocol") }
         check(protocol == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级" }
         connection.runOnReady {
             setAddonSubConfig("rime", operation)
-            check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Operation")?.value == operation) {
+            check(getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Operation") == operation) {
                 "输入法正执行其他维护任务，请稍后重试"
             }
         }
@@ -297,25 +293,34 @@ object QiwoSync {
         val connection=FcitxDaemon.connect(javaClass.name+".idle")
         try {
             while (!connection.runOnReady {
-                getAddonSubConfig("rime", "qiwo-sync-state").findByName("Quiet")?.value?.equals("True",ignoreCase=true)==true
+                getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Quiet")?.equals("True",ignoreCase=true)==true
             }) kotlinx.coroutines.delay(100)
         } finally { FcitxDaemon.disconnect(javaClass.name+".idle") }
     }
 
     /** A maintenance lease prevents independent native deploys while shared-core files are managed. */
+    private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.acquireSyncLease(): Boolean {
+        val status = getAddonSubConfig("rime", "qiwo-sync-state")
+        check(status.syncStatusValue("Protocol") == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级齐我输入法" }
+        check(status.syncStatusValue("Lease")?.equals("False", ignoreCase = true) == true) {
+            "输入法正执行其他维护任务，请稍后重试"
+        }
+        setAddonSubConfig("rime", "qiwo-begin-sync")
+        check(getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Lease")?.equals("True", ignoreCase = true) == true) {
+            "输入法正执行其他维护任务，请稍后重试"
+        }
+        return true
+    }
+
     suspend fun <T> withMaintenanceLease(block: suspend () -> T): T = syncGate.withLock {
         val connection = FcitxDaemon.connect(javaClass.name + ".assistant")
+        var leaseHeld = false
         try {
-            connection.runOnReady {
-                setAddonSubConfig("rime", "qiwo-begin-sync")
-                check(getAddonSubConfig("rime", "qiwo-sync-state").findByName("Lease")?.value?.equals("True", ignoreCase = true) == true) {
-                    "输入法正执行其他维护任务，请稍后重试"
-                }
-            }
+            leaseHeld = connection.runOnReady { acquireSyncLease() }
             block()
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
                 FcitxDaemon.disconnect(javaClass.name + ".assistant")
             }
         }
