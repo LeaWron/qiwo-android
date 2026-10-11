@@ -18,6 +18,7 @@ android {
     }
     buildTypes { release { proguardFile("proguard-rules.pro") } }
     packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += "**/libqiwo_assistant_core.so"
     splits.abi {
         isEnable = true; isUniversalApk = false; reset()
         (project.buildAbiOverride?.split(",") ?: Versions.supportedABIs).forEach { include(it) }
