@@ -24,7 +24,7 @@ import kotlin.concurrent.thread
 
 class AssistantIntegrationTest {
     @get:Rule val activity=object: ActivityTestRule<AssistantSmokeActivity>(AssistantSmokeActivity::class.java) {
-        override fun getActivityIntent(): android.content.Intent = super.getActivityIntent().apply {
+        override fun getActivityIntent(): android.content.Intent = android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext, AssistantSmokeActivity::class.java).apply {
             putExtra("nativeOnly",InstrumentationRegistry.getArguments().getString("nativeOnly")=="true")
         }
     }
