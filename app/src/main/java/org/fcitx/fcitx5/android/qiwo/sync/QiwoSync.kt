@@ -102,7 +102,9 @@ object QiwoSync {
         val connection = FcitxDaemon.connect(javaClass.name)
         var leaseHeld = false
         try {
-            leaseHeld = connection.runOnReady { acquireSyncLease() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                leaseHeld = connection.runOnReady { acquireSyncLease() }
+            }
             ensureInstallationId(config.deviceId)
             if (withUserDict && mode != SyncMode.Pull) {
                 org.fcitx.fcitx5.android.qiwo.assistant.AssistantTasks.phase("waiting-export")
@@ -210,8 +212,8 @@ object QiwoSync {
                 errors = listOf(error.message ?: "同步任务未完成，待处理记录已保留"))
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
-                FcitxDaemon.disconnect(javaClass.name)
+                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                finally { FcitxDaemon.disconnect(javaClass.name) }
             }
         }
     }
@@ -316,12 +318,14 @@ object QiwoSync {
         val connection = FcitxDaemon.connect(javaClass.name + ".assistant")
         var leaseHeld = false
         try {
-            leaseHeld = connection.runOnReady { acquireSyncLease() }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                leaseHeld = connection.runOnReady { acquireSyncLease() }
+            }
             block()
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
-                FcitxDaemon.disconnect(javaClass.name + ".assistant")
+                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                finally { FcitxDaemon.disconnect(javaClass.name + ".assistant") }
             }
         }
     }
