@@ -23,7 +23,11 @@ import java.net.SocketException
 import kotlin.concurrent.thread
 
 class AssistantIntegrationTest {
-    @get:Rule val activity=ActivityTestRule(AssistantSmokeActivity::class.java)
+    @get:Rule val activity=object: ActivityTestRule<AssistantSmokeActivity>(AssistantSmokeActivity::class.java) {
+        override fun getActivityIntent(): android.content.Intent = super.getActivityIntent().apply {
+            putExtra("nativeOnly",InstrumentationRegistry.getArguments().getString("nativeOnly")=="true")
+        }
+    }
     private fun evaluate(script: String): String {
         val latch=CountDownLatch(1);var value=""
         InstrumentationRegistry.getInstrumentation().runOnMainSync {

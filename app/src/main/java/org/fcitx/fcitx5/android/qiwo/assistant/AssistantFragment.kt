@@ -54,6 +54,19 @@ class AssistantFragment : Fragment() {
                 return WebResourceResponse(mime,"UTF-8",200,"OK",mapOf("Content-Security-Policy" to
                     "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'; object-src 'none'"),ByteArrayInputStream(bytes))
             }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // A renderer failure must not terminate the input method or an ongoing native write.
+                if (web===view) web=null
+                view.removeJavascriptInterface("QiwoAndroid")
+                val parent=view.parent as? ViewGroup
+                parent?.removeView(view)
+                view.destroy()
+                parent?.addView(android.widget.TextView(requireContext()).apply {
+                    text="助手页面进程已退出，请返回后重新打开助手。同步和待处理记录保留。"
+                    setPadding(32,32,32,32)
+                })
+                return true
+            }
             override fun shouldOverrideUrlLoading(webView: WebView, request: WebResourceRequest): Boolean {
                 // Navigate through the native release-page command; no remote page ever obtains this bridge.
                 if(request.url.toString()=="$origin/") return false

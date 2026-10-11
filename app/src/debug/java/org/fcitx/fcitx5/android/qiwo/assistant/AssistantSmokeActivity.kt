@@ -11,6 +11,7 @@ class AssistantSmokeActivity: AppCompatActivity() {
         super.onCreate(state)
         val container=FrameLayout(this).apply { id=View.generateViewId() }
         setContentView(container)
+        if (intent.getBooleanExtra("nativeOnly",false)) return
         assistant=AssistantFragment()
         supportFragmentManager.beginTransaction().add(container.id,assistant).commitNow()
     }
