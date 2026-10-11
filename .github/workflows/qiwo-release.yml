@@ -54,7 +54,29 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      - name: Fetch public native dependencies
+        id: native-dependencies
+        run: |
+          python3 - <<'PYCODE'
+          import subprocess
+          paths = [line.split(None, 1)[1] for line in subprocess.check_output(
+              ['git', 'config', '-f', '.gitmodules', '--get-regexp', r'\.path$'], text=True).splitlines()]
+          subprocess.run(['git', 'submodule', 'update', '--init', '--recursive', '--'] + [p for p in paths if p != 'qiwo-companion'], check=True)
+          PYCODE
+          echo "companion=$(git ls-tree HEAD qiwo-companion | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch pinned private shared assistant
+        uses: actions/checkout@v4
+        with:
+          repository: LeaWron/qiwo-companion
+          ref: ${{ steps.native-dependencies.outputs.companion }}
+          path: qiwo-companion
+          ssh-key: ${{ secrets.QIWO_COMPANION_SSH_KEY }}
+          persist-credentials: false
+          submodules: false
+      - name: Fetch public shared sync core
+        run: git -C qiwo-companion submodule update --init --recursive
 
       - name: Setup Java
         uses: actions/setup-java@v5

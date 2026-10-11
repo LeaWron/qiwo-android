@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
 
       # 跨端契约：自动空格三端默认关（qiwo-input-format-core 的默认值也是关）。
       # AppPrefs 里的默认值是个裸的布尔字面量，没有测试覆盖，改回 true 不会有
@@ -55,6 +55,28 @@ jobs:
               sys.exit('qiwo_auto_spacing 默认值是 %s，桌面三端都是关，须一致' % m.group(1))
           print('qiwo_auto_spacing 默认关')
           PY
+
+      - name: Fetch public native dependencies
+        id: native-dependencies
+        run: |
+          python3 - <<'PYCODE'
+          import subprocess
+          paths = [line.split(None, 1)[1] for line in subprocess.check_output(
+              ['git', 'config', '-f', '.gitmodules', '--get-regexp', r'\.path$'], text=True).splitlines()]
+          subprocess.run(['git', 'submodule', 'update', '--init', '--recursive', '--'] + [p for p in paths if p != 'qiwo-companion'], check=True)
+          PYCODE
+          echo "companion=$(git ls-tree HEAD qiwo-companion | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Fetch pinned private shared assistant
+        uses: actions/checkout@v4
+        with:
+          repository: LeaWron/qiwo-companion
+          ref: ${{ steps.native-dependencies.outputs.companion }}
+          path: qiwo-companion
+          ssh-key: ${{ secrets.QIWO_COMPANION_SSH_KEY }}
+          persist-credentials: false
+          submodules: false
+      - name: Fetch public shared sync core
+        run: git -C qiwo-companion submodule update --init --recursive
 
       - name: Setup Java
         uses: actions/setup-java@v5
