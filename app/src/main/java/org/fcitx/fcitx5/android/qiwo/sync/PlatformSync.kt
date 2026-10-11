@@ -37,6 +37,7 @@ object PlatformSync {
         // 更新检查的开关与节流/去重状态都是本机事务：A 设备「已提示过 x.y.z」
         // 漂到 B 设备会吞掉 B 的升级提醒
         "qiwo_auto_check_update",
+        "qiwo_receive_preview_updates",
         "qiwo_update_last_check",
         "qiwo_update_prompted_version"
     )

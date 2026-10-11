@@ -135,6 +135,7 @@ jobs:
           # `git describe --tags --long --always`，APK 会叫
           # com.qiwo.inputmethod-qiwo-v0.1.0-16-gb40c3bc-... 这种。
           if [[ "${GITHUB_REF_NAME}" == android-v* ]]; then
+            python3 tools/check-release-version.py "${GITHUB_REF_NAME}"
             echo "BUILD_VERSION_NAME=${GITHUB_REF_NAME#android-v}" >> "$GITHUB_ENV"
           fi
 
@@ -213,7 +214,11 @@ jobs:
             exit 0
           fi
           # 按 ABI 分包，用户各取所需；四个都发上去
-          gh release create "${GITHUB_REF_NAME}" app/build/outputs/apk/release/*.apk \
+          release_flags=(--latest=false)
+          if [[ "${GITHUB_REF_NAME#android-v}" == *-* ]]; then
+            release_flags+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" app/build/outputs/apk/release/*.apk "${release_flags[@]}" \
             --repo LeaWron/qiwo-releases \
             --title "齐我输入法 Android ${GITHUB_REF_NAME}" \
             --notes-file "${RUNNER_TEMP}/release-notes.md"

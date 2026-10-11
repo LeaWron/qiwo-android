@@ -17,10 +17,10 @@ object Versions {
     const val defaultBuildTools = "36.1.0"
 
     // NOTE: increase this value to bump version code
-    // Qiwo: 与产品版本挂钩（x.y.z → x*100+y*10+z 简记，0.2.0 → 20），
-    // 每次发版递增；rebase 上游冲突时以本行为准
-    const val baseVersionCode = 29
-    const val baseVersionName = "0.2.9"
+    // Qiwo: 每次公开发布（含 RC）都递增，与显示版本号独立。
+    // RC → 后续 RC → 正式版也必须递增，保证 Android 允许覆盖升级。
+    const val baseVersionCode = 30
+    const val baseVersionName = "0.2.10"
 
     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     const val fallbackABI = "arm64-v8a"

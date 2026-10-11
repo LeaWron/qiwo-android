@@ -367,6 +367,8 @@
     <string name="qiwo_update_latest">Already up to date (%s)</string>
     <string name="qiwo_update_failed">Update check failed: %s</string>
     <string name="qiwo_auto_check_update">Auto check for updates</string>
+    <string name="qiwo_receive_preview_updates">Receive preview updates</string>
+    <string name="qiwo_receive_preview_updates_summary">Include RC and other preview versions when checking for updates. Off by default.</string>
     <string name="qiwo_auto_check_update_summary">Check the release feed when opening this settings app, at most once a day. The keyboard itself never accesses the network.</string>
     <string name="qiwo_shadowed_moved">Moved %d stale copies that shadowed the bundled input data into a backup folder; redeploying Rime…</string>
 </resources>

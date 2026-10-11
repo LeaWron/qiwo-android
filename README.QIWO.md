@@ -139,12 +139,17 @@ Android 内置助手随输入法 APK 一起更新。
 
 打开设置界面时也会自动检查，24 小时节流；同一个版本提示过一次就不再重复提示。
 
+设置 → 高级 → 接收测试版更新，默认关闭。启用后，输入法和齐我助手的检查更新
+都会包含公开 RC 版本。版本顺序为 `0.2.10 < 0.2.11-rc1 < 0.2.11-rc2 < 0.2.11`；
+正式版优先于相同基版本的 RC，不会自动降级。
+
 ## 发布
 
 打 `android-v<版本>` tag 触发 `qiwo-release.yml`：校验签名 secret → 构建四个 ABI
 的签名 APK → 逐个用 `apksigner` 核对证书指纹 → 生成发布说明 → 发布到 qiwo-releases。
 
 **打 tag 前必须先升 `Versions.kt` 里的 `baseVersionCode`。**
+RC 和正式版每次公开发布都须递增，与显示版本独立。
 `versionCode = baseVersionCode * 10 + abiId`，不递增的话 Android 会拒绝覆盖安装，
 用户只能卸载重装。`versionName` 由 tag 注入（`BUILD_VERSION_NAME`），
 但 `versionCode` 不会，所以这一步没有自动兜底。

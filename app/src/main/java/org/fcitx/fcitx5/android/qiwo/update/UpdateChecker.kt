@@ -64,30 +64,7 @@ object UpdateChecker {
         data class Failed(val message: String) : Result()
     }
 
-    /**
-     * 版本序：先比数值元组，再比「正式 > 先行」。带任何后缀
-     * （-rc12、git describe 的 -37-g1234abc）都算该基版的先行版。
-     */
-    private data class Ver(val nums: List<Int>, val isPre: Boolean) : Comparable<Ver> {
-        override fun compareTo(other: Ver): Int {
-            for (i in 0 until maxOf(nums.size, other.nums.size)) {
-                val a = nums.getOrElse(i) { 0 }
-                val b = other.nums.getOrElse(i) { 0 }
-                if (a != b) return a.compareTo(b)
-            }
-            return (!isPre).compareTo(!other.isPre)
-        }
-    }
-
-    private fun parseVersion(raw: String): Ver? {
-        val m = Regex("""^(\d+)\.(\d+)\.(\d+)(.*)$""").find(raw.trim()) ?: return null
-        val (a, b, c, suffix) = m.destructured
-        return Ver(listOf(a.toInt(), b.toInt(), c.toInt()), suffix.isNotEmpty())
-    }
-
     suspend fun check(currentVersionName: String): Result = withContext(Dispatchers.IO) {
-        val current = parseVersion(currentVersionName)
-            ?: return@withContext Result.Failed("bad local version: $currentVersionName")
         val body = try {
             try {
                 val index = JSONObject(fetch("https://raw.githubusercontent.com/LeaWron/qiwo-releases/main/updates/releases.json"))
@@ -97,17 +74,26 @@ object UpdateChecker {
         } catch (e: Exception) {
             return@withContext Result.Failed(e.message ?: e.javaClass.simpleName)
         }
-        try {
+        selectRelease(body, currentVersionName,
+            AppPrefs.getInstance().advanced.qiwoReceivePreviewUpdates.getValue(), Build.SUPPORTED_ABIS)
+    }
+
+    internal fun selectRelease(body: String, currentVersionName: String, includePreviews: Boolean,
+                               supportedAbis: Array<String>): Result {
+        val current = ReleaseVersion.parse(currentVersionName)
+            ?: return Result.Failed("bad local version: $currentVersionName")
+        return try {
             var best: Result.NewVersion? = null
-            var bestVer: Ver? = null
+            var bestVer: ReleaseVersion? = null
             val arr = JSONArray(body)
             for (i in 0 until arr.length()) {
                 val rel = arr.getJSONObject(i)
-                if (rel.optBoolean("draft") || rel.optBoolean("prerelease")) continue
+                if (rel.optBoolean("draft")) continue
                 val tag = rel.optString("tag_name")
                 if (!tag.startsWith(TAG_PREFIX)) continue
                 val name = tag.removePrefix(TAG_PREFIX)
-                val ver = parseVersion(name) ?: continue
+                val ver = ReleaseVersion.parse(name) ?: continue
+                if (!includePreviews && (rel.optBoolean("prerelease") || ver.isPre)) continue
                 if (bestVer != null && ver <= bestVer) continue
                 // 取 .apk 资产做应用内下载；digest 形如 "sha256:<hex>"。
                 // 发布物按 ABI 分包（…-arm64-v8a-release.apk 等），按设备支持的 ABI
@@ -122,9 +108,9 @@ object UpdateChecker {
                         val asset = assets.getJSONObject(j)
                         val assetName = asset.optString("name")
                         if (!assetName.endsWith(".apk")) continue
-                        val rank = Build.SUPPORTED_ABIS
+                        val rank = supportedAbis
                             .indexOfFirst { abi -> assetName.contains("-$abi-") }
-                            .let { if (it < 0) Build.SUPPORTED_ABIS.size else it }
+                            .let { if (it < 0) supportedAbis.size else it }
                         if (rank >= bestRank) continue
                         bestRank = rank
                         apkUrl = asset.optString("browser_download_url").ifEmpty { null }

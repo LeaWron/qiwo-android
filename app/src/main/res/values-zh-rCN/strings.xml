@@ -367,6 +367,8 @@
     <string name="qiwo_update_latest">已是最新版本（%s）</string>
     <string name="qiwo_update_failed">检查更新失败：%s</string>
     <string name="qiwo_auto_check_update">自动检查更新</string>
+    <string name="qiwo_receive_preview_updates">接收测试版更新</string>
+    <string name="qiwo_receive_preview_updates_summary">检查更新时包含 RC 等测试版本，默认关闭。</string>
     <string name="qiwo_auto_check_update_summary">打开本设置应用时检查发布源，每天最多一次。键盘本体永不联网。</string>
     <string name="qiwo_shadowed_moved">已把 %d 个遮蔽内置数据的旧副本移入备份目录，正在重新部署中州韵…</string>
 </resources>

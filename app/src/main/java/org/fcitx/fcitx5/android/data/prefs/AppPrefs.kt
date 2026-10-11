@@ -66,6 +66,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             true,
             summary = R.string.qiwo_auto_check_update_summary
         )
+        val qiwoReceivePreviewUpdates = switch(
+            R.string.qiwo_receive_preview_updates,
+            "qiwo_receive_preview_updates",
+            false,
+            summary = R.string.qiwo_receive_preview_updates_summary
+        )
     }
 
     inner class Keyboard : ManagedPreferenceCategory(R.string.virtual_keyboard, sharedPreferences) {
