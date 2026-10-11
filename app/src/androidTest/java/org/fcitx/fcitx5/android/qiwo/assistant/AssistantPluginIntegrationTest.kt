@@ -11,7 +11,7 @@ import java.io.FileInputStream
 class AssistantPluginIntegrationTest {
     @Test fun installedSignedPluginLoadsItsOwnJniAndUi()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        assumeTrue(AssistantPlugin.installedVersion(context)!="0.0.0")
+        assertNotEquals("Installed assistant plugin must be visible to the host", "0.0.0", AssistantPlugin.installedVersion(context))
         val component=AssistantPlugin.resolve(context)
         assertNotEquals("bundled",component.identity)
         assertNotNull(component.call)
