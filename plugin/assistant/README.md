@@ -8,4 +8,4 @@
 
 插件不会加入 Fcitx 原生引擎文件树，不要求重启 Fcitx 来刷新插件列表。后台同步在插件缺失时仍可使用内置核心。已安装插件协议不兼容或签名错误时报告错误，不执行其代码；输入法内置核心比插件更新时优先使用内置核心，仍可检查并更新插件。
 
-本地构建：`./gradlew :plugin:assistant:assembleRelease -PassistantVersion=0.1.18-rc1`。使用原输入法签名身份；四个 ABI 独立包，版本码独立于输入法并按正式版/RC 顺序递增。公开附件发布前校验签名、源代码记录与完整性。
+本地构建：`./gradlew :plugin:assistant:assembleRelease -PassistantVersion=0.1.18`。使用原输入法签名身份；四个 ABI 独立包，版本码独立于输入法并按正式版/RC 顺序递增。公开附件发布前校验签名、源代码记录与完整性。

@@ -2,7 +2,7 @@ plugins {
     id("org.fcitx.fcitx5.android.app-convention")
     id("org.fcitx.fcitx5.android.plugin-app-convention")
 }
-val assistantVersion = providers.gradleProperty("assistantVersion").getOrElse("0.1.18-rc1")
+val assistantVersion = providers.gradleProperty("assistantVersion").getOrElse("0.1.18")
 // Independent from the input method's version code. RC builds leave space for the final release.
 val versionParts = assistantVersion.substringBefore('-').split('.').map { it.toInt() }
 require(versionParts.size == 3 && versionParts[0] in 0..99 && versionParts[1] in 0..99 && versionParts[2] in 0..99)
