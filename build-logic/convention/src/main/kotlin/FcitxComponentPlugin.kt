@@ -21,6 +21,8 @@ class FcitxComponentPlugin : Plugin<Project> {
         var excludeFiles: List<String> = emptyList()
         var modifyFiles: Map<String, (File) -> Unit> = emptyMap()
         var installPrebuiltAssets: Boolean = false
+        // Generated config directories owned exclusively by a source project.
+        var replaceConfigDirectories: Map<String, List<String>> = emptyMap()
     }
 
     companion object {
@@ -84,6 +86,16 @@ class FcitxComponentPlugin : Plugin<Project> {
             installComponent.set(component)
             destDir.set(project.assetsDir)
             mustRunAfter(sourceProject.tasks.withType<ExternalNativeBuildJsonTask>())
+            doFirst {
+                if (component == "config") {
+                    val ext = project.extensions.getByName<FcitxComponentExtension>(EXTENSION)
+                    // CMake install is additive: remove owned generated trees before copying
+                    // so source deletions cannot leave retired assets in the next APK.
+                    ext.replaceConfigDirectories[sourceProject.name].orEmpty().forEach {
+                        project.delete(project.assetsDir.resolve(it))
+                    }
+                }
+            }
             doLast {
                 val ext = project.extensions.getByName<FcitxComponentExtension>(EXTENSION)
                 ext.modifyFiles.forEach { (path, function) ->

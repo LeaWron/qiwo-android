@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.ui.main.settings
 import android.content.Context
 import android.content.res.TypedArray
 import android.util.AttributeSet
+import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.DialogPreference
 import org.fcitx.fcitx5.android.R
@@ -21,6 +22,7 @@ import splitties.views.dsl.core.seekBar
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.verticalLayout
 import splitties.views.dsl.core.verticalMargin
+import splitties.views.dsl.core.wrapContent
 import splitties.views.gravityHorizontalCenter
 import splitties.views.textAppearance
 
@@ -40,6 +42,11 @@ class DialogSeekBarPreference @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle
 ) : DialogPreference(context, attrs, defStyleAttr) {
+
+    /** Optional illustration that follows the dialog's pending value, not persisted settings. */
+    class ValuePreview(val view: View, val onValueChanged: (Int) -> Unit)
+
+    var previewProvider: ((Context) -> ValuePreview)? = null
 
     private var value = 0
     var min: Int
@@ -93,6 +100,8 @@ class DialogSeekBarPreference @JvmOverloads constructor(
      * Shows the seek bar dialog.
      */
     private fun showSeekBarDialog() {
+        val preview = previewProvider?.invoke(context)
+        preview?.onValueChanged?.invoke(value.coerceIn(min, max))
         val textView = context.textView {
             text = textForValue(value)
             textAppearance = context.resolveThemeAttribute(android.R.attr.textAppearanceListItem)
@@ -101,7 +110,9 @@ class DialogSeekBarPreference @JvmOverloads constructor(
             max = progressForValue(this@DialogSeekBarPreference.max)
             progress = progressForValue(value)
             setOnChangeListener {
-                textView.text = textForValue(valueForProgress(it))
+                val pendingValue = valueForProgress(it)
+                textView.text = textForValue(pendingValue)
+                preview?.onValueChanged?.invoke(pendingValue)
             }
         }
         val dialogContent = context.verticalLayout {
@@ -121,6 +132,14 @@ class DialogSeekBarPreference @JvmOverloads constructor(
                 horizontalMargin = dp(10)
                 bottomMargin = dp(10)
             })
+            preview?.let {
+                add(it.view, lParams {
+                    width = matchParent
+                    height = wrapContent
+                    horizontalMargin = dp(24)
+                    bottomMargin = dp(16)
+                })
+            }
         }
         AlertDialog.Builder(context)
             .setTitle(this@DialogSeekBarPreference.dialogTitle)

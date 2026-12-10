@@ -160,3 +160,100 @@ p=target/'src/rimeengine.cpp';s=p.read_text()
 a=s.index('void RimeEngine::sync(');b=s.index('void RimeEngine::updateActionsForSchema(',a)
 s=s[:a]+'void RimeEngine::sync(bool userTriggered) {\n    (void)userTriggered;\n    if (!qiwoLease_) qiwoSyncStart("qiwo-merge");\n}\n\n'+s[b:]
 p.write_text(s)
+
+# Mobile hitboxes require actual Rime input, not the formatted candidate preedit.
+p = target / 'src/rimeengine.h'
+s = p.read_text()
+pos = s.index('class RimeEngine final')
+s = s[:pos] + '''FCITX_CONFIGURATION(
+    QiwoInputState,
+    fcitx::Option<std::string> schema{this, "Schema", "", ""};
+    fcitx::Option<std::string> raw{this, "RawInput", "", ""};
+    fcitx::Option<bool> enabled{this, "Enabled", "", false};
+    fcitx::Option<bool> optionsAvailable{this, "OptionsAvailable", "", false};
+    fcitx::Option<bool> correction{this, "Correction", "", false};
+    fcitx::Option<bool> correctionComment{this, "CorrectionComment", "", false};);
+
+''' + s[pos:]
+s = s.replace('    bool qiwoInputIdle() const;', '''    bool qiwoInputIdle() const;
+    void qiwoApplySettings(RimeSessionId session);''', 1)
+s = s.replace('    mutable QiwoSyncStatus qiwoStatus_;', '''    mutable QiwoSyncStatus qiwoStatus_;
+    mutable QiwoInputState qiwoInputState_;
+    bool qiwoSpellingCorrection_ = true;
+    bool qiwoSpellingCorrectionComment_ = false;''', 1)
+p.write_text(s)
+p = target / 'src/rimeengine.cpp'
+s = p.read_text()
+needle = '    if (path == "qiwo-sync-state") {'
+s = s.replace(needle, '''    if (path == "qiwo-input-state") {
+        qiwoInputState_.schema.setValue("");
+        qiwoInputState_.raw.setValue("");
+        qiwoInputState_.enabled.setValue(false);
+        qiwoInputState_.optionsAvailable.setValue(false);
+        auto *self = const_cast<RimeEngine *>(this);
+        auto *ic = instance_->lastFocusedInputContext();
+        if (!ic || !ic->hasFocus() || qiwoDictionaryBusy() || api_->is_maintenance_mode()) return &qiwoInputState_;
+        auto *context = self->state(ic);
+        auto session = context ? context->session(false) : 0;
+        if (!session) return &qiwoInputState_;
+        RIME_STRUCT(RimeStatus, status);
+        if (api_->get_status(session, &status)) {
+            const std::string schema = status.schema_id ? status.schema_id : "";
+            qiwoInputState_.schema.setValue(schema);
+            // Explicit allowlist: unknown and double-pinyin schemas stay untouched.
+            const bool fullPinyin = schema == "rime_frost";
+            qiwoInputState_.optionsAvailable.setValue(fullPinyin);
+            qiwoInputState_.correction.setValue(api_->get_option(session, "spelling_correction"));
+            qiwoInputState_.correctionComment.setValue(api_->get_option(session, "spelling_correction_comment"));
+            const char *input = api_->get_input(session);
+            const std::string raw = input ? input : "";
+            qiwoInputState_.enabled.setValue(fullPinyin && !status.is_ascii_mode &&
+                api_->get_caret_pos(session) == raw.size());
+            qiwoInputState_.raw.setValue(raw);
+            api_->free_status(&status);
+        }
+        return &qiwoInputState_;
+    }
+''' + needle, 1)
+s = s.replace('    if (path == "deploy") {', '''    if (path == "qiwo-correction-on" || path == "qiwo-correction-off" ||
+        path == "qiwo-correction-comment-on" || path == "qiwo-correction-comment-off") {
+        if (path == "qiwo-correction-on" || path == "qiwo-correction-off") {
+            qiwoSpellingCorrection_ = path == "qiwo-correction-on";
+        } else {
+            qiwoSpellingCorrectionComment_ = path == "qiwo-correction-comment-on";
+        }
+        if (!qiwoDictionaryBusy() && !api_->is_maintenance_mode()) {
+            instance_->inputContextManager().foreach([&](InputContext *ic) {
+                auto *context = state(ic);
+                const auto session = context ? context->session(false) : 0;
+                if (session) qiwoApplySettings(session);
+                return true;
+            });
+        }
+        return;
+    }
+    if (path == "deploy") {''', 1)
+p.write_text(s)
+# Apply Android defaults once per newly created session, not on every key: native
+# schema-menu option changes must survive until the user changes Android settings.
+p = target / 'src/rimeengine.cpp'
+s = p.read_text()
+s += '''
+namespace fcitx::rime {
+void RimeEngine::qiwoApplySettings(RimeSessionId session) {
+    RIME_STRUCT(RimeStatus, status);
+    if (!api_->get_status(session, &status)) return;
+    const bool fullPinyin = status.schema_id && std::string(status.schema_id) == "rime_frost";
+    api_->free_status(&status);
+    if (!fullPinyin) return;
+    if (api_->get_option(session, "spelling_correction") != qiwoSpellingCorrection_)
+        api_->set_option(session, "spelling_correction", qiwoSpellingCorrection_);
+    if (api_->get_option(session, "spelling_correction_comment") != qiwoSpellingCorrectionComment_)
+        api_->set_option(session, "spelling_correction_comment", qiwoSpellingCorrectionComment_);
+}
+}
+'''
+p.write_text(s)
+p = target / 'src/rimestate.cpp'
+s = p.read_text().replace('        if (isNewSession) {\n            restore();', '        if (isNewSession) {\n            restore();\n            engine_->qiwoApplySettings(session_->id());', 1)
+p.write_text(s)

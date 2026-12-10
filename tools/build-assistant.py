@@ -17,8 +17,9 @@ TARGETS = {
 }
 
 
-def build(source, ndk, assets, libraries, abis):
+def build(source, ndk, assets, libraries, abis, ui=None):
     source = source.resolve()
+    ui = (ui or source / 'dist').resolve()
     core = source / 'mobile-core'
     contract=json.loads((core/'commands.json').read_text())
     import re
@@ -56,16 +57,17 @@ def build(source, ndk, assets, libraries, abis):
     directory = assets / 'assistant'
     directory.mkdir(parents=True, exist_ok=True)
     for name in ['index.html', 'mobile-host.js']:
-        shutil.copy2(source/'dist'/name, directory/name)
+        shutil.copy2(ui/name, directory/name)
     (directory/'source.json').write_text(json.dumps({'version': version, 'sourceCommit': commit, 'api': 1, 'hostApi': 1, 'libraries': digests})+'\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--ui', type=Path, help='Override the shared UI asset directory')
     parser.add_argument('--ndk', type=Path, required=True)
     parser.add_argument('--assets', type=Path, required=True)
     parser.add_argument('--libraries', type=Path, required=True)
     parser.add_argument('--abis', default=','.join(TARGETS))
     args = parser.parse_args()
-    build(args.source, args.ndk, args.assets, args.libraries, args.abis.split(','))
+    build(args.source, args.ndk, args.assets, args.libraries, args.abis.split(','), args.ui)

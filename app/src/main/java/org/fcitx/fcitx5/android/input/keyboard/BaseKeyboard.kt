@@ -388,7 +388,10 @@ abstract class BaseKeyboard(
         }
     }
 
-    private class TouchTarget(val view: KeyView, val hitRect: Rect)
+    protected class TouchTarget(
+        val view: KeyView, val hitRect: Rect,
+        val offsetX: Float = 0f, val offsetY: Float = 0f
+    )
 
     /**
      * HashMap of [PointerId (Int)][MotionEvent.getPointerId] to [TouchTarget]
@@ -403,6 +406,19 @@ abstract class BaseKeyboard(
             onPopupAction(PopupAction.DismissAction(keyView.id))
         }
         touchTargets.clear()
+    }
+
+    protected open val customTouchDispatch: Boolean get() = false
+
+    protected open fun adjustTouchTarget(x: Float, y: Float, direct: TouchTarget): TouchTarget = direct
+
+    protected fun keyTouchTargets(): List<TouchTarget> = keyRows.flatMap { row ->
+        row.children.filterIsInstance<KeyView>().filter { it.visibility == VISIBLE }.map { key ->
+            val rect = Rect()
+            key.getHitRect(rect)
+            rect.offset(row.left, row.top)
+            TouchTarget(key, rect)
+        }.toList()
     }
 
     private fun findTouchTarget(event: MotionEvent, pointerIndex: Int): TouchTarget? {
@@ -421,7 +437,7 @@ abstract class BaseKeyboard(
             keyHitRect.contains(x1, y1)
         } ?: return null
         keyHitRect.offset(rowHitRect.left, rowHitRect.top)
-        return TouchTarget(key, keyHitRect)
+        return adjustTouchTarget(event.getX(pointerIndex), event.getY(pointerIndex), TouchTarget(key, keyHitRect))
     }
 
     private fun dispatchMotionEventToTarget(
@@ -430,8 +446,8 @@ abstract class BaseKeyboard(
         pointerIndex: Int,
         target: TouchTarget
     ) {
-        val childX = event.getX(pointerIndex) - target.hitRect.left
-        val childY = event.getY(pointerIndex) - target.hitRect.top
+        val childX = event.getX(pointerIndex) - target.hitRect.left + target.offsetX
+        val childY = event.getY(pointerIndex) - target.hitRect.top + target.offsetY
         val e = MotionEvent.obtain(
             event.downTime, event.eventTime, action,
             childX, childY, event.getPressure(pointerIndex), event.getSize(pointerIndex),
@@ -443,12 +459,12 @@ abstract class BaseKeyboard(
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         // intercept ACTION_DOWN and all following events will go to parent's onTouchEvent
-        return if (vivoKeypressWorkaround && ev.actionMasked == MotionEvent.ACTION_DOWN) true
+        return if ((vivoKeypressWorkaround || customTouchDispatch) && ev.actionMasked == MotionEvent.ACTION_DOWN) true
         else super.onInterceptTouchEvent(ev)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (vivoKeypressWorkaround) {
+        if (vivoKeypressWorkaround || customTouchDispatch || touchTargets.isNotEmpty()) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     releaseAllTouchTargets()

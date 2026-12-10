@@ -8,25 +8,20 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.logging.LogLevel
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.tasks.Delete
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.create
 import org.gradle.kotlin.dsl.register
-import org.gradle.work.ChangeType
-import org.gradle.work.Incremental
-import org.gradle.work.InputChanges
-import org.jetbrains.kotlin.com.google.common.hash.Hashing
-import org.jetbrains.kotlin.com.google.common.io.ByteSource
 import java.io.File
-import java.nio.charset.Charset
+import java.security.MessageDigest
 
 interface DataDescriptorPluginExtension {
     /**
@@ -77,10 +72,15 @@ class DataDescriptorPlugin : Plugin<Project> {
             val symlinks: Map<String, String> = mapOf()
         )
 
-        @get:Incremental
-        @get:PathSensitive(PathSensitivity.NAME_ONLY)
-        @get:InputDirectory
+        @get:Internal
         abstract val inputDir: DirectoryProperty
+
+        // The descriptor is an output, never an input to its own inventory.
+        @get:PathSensitive(PathSensitivity.RELATIVE)
+        @get:InputFiles
+        val inputFiles get() = inputDir.asFileTree.matching {
+            exclude(FILE_NAME)
+        }
 
         @get:Input
         abstract val excludes: ListProperty<String>
@@ -97,66 +97,52 @@ class DataDescriptorPlugin : Plugin<Project> {
             if (symlinks.keys.intersect(files.keys).isNotEmpty())
                 throw IllegalArgumentException("Symlink target cannot be path in files")
             val descriptor = DataDescriptor(
-                Hashing.sha256()
-                    .hashString(
-                        (files + symlinks).entries.joinToString { it.key + it.value },
-                        Charset.defaultCharset()
-                    ).toString(),
+                digest((files + symlinks).entries.joinToString { it.key + it.value }.toByteArray()),
                 files,
                 symlinks
             )
             file.writeText(json.encodeToString(descriptor))
         }
 
-        private fun deserialize(): Map<String, String> =
-            json.decodeFromString<DataDescriptor>(file.readText()).files
-
         companion object {
-            fun sha256(file: File): String =
-                ByteSource.wrap(file.readBytes()).hash(Hashing.sha256()).toString()
+            private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+            private fun digest(bytes: ByteArray): String =
+                MessageDigest.getInstance("SHA-256").digest(bytes).hex()
+
+            fun sha256(file: File): String {
+                val hash = MessageDigest.getInstance("SHA-256")
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var count = input.read(buffer)
+                    while (count != -1) {
+                        hash.update(buffer, 0, count)
+                        count = input.read(buffer)
+                    }
+                }
+                return hash.digest().hex()
+            }
         }
 
         @TaskAction
-        fun execute(inputChanges: InputChanges) {
-            val map =
-                file.exists()
-                    .takeIf { it }
-                    ?.runCatching {
-                        deserialize()
-                            // remove all old dirs
-                            .filterValues { it.isNotBlank() }
-                            .toMutableMap()
-                    }
-                    ?.getOrNull()
-                    ?: mutableMapOf()
-
-            // Qiwo: 目录键必须与文件键一样用 '/'。原来用平台分隔符，Windows 构建
-            // 出来的描述符目录键是反斜杠，与 CI(Linux) 构建混装时设备端 diff 会把
-            // 整棵 usr/share 当作「已删除目录」递归清掉——引擎插件全丢、启动即崩。
-            fun File.allParents(): List<File> =
-                if (parentFile == null || parentFile.path.replace(File.separatorChar, '/') in map)
-                    listOf()
-                else
-                    listOf(parentFile) + parentFile.allParents()
-            inputChanges.getFileChanges(inputDir).forEach { change ->
-                if (change.file.name == file.name)
-                    return@forEach
-                logger.log(LogLevel.DEBUG, "${change.changeType}: ${change.normalizedPath}")
-                val relativeFile = change.file.relativeTo(file.parentFile)
-                val key = relativeFile.path.replace(File.separatorChar, '/')
-                if (change.changeType == ChangeType.REMOVED || key in excludes.get()) {
-                    map.remove(key)
-                } else {
-                    map[key] = sha256(change.file)
+        fun execute() {
+            // Always rebuild from the current files. A non-incremental Gradle run reports
+            // only ADDED inputs, so merging an old descriptor would retain deleted files.
+            val root = inputDir.get().asFile
+            val excluded = excludes.get().toSet()
+            val map = sortedMapOf<String, String>()
+            inputFiles.forEach { current ->
+                if (!current.isFile) return@forEach
+                val key = current.relativeTo(root).invariantSeparatorsPath
+                if (key in excluded) return@forEach
+                map[key] = sha256(current)
+                var parent = current.parentFile
+                while (parent != null && parent != root) {
+                    map[parent.relativeTo(root).invariantSeparatorsPath] = ""
+                    parent = parent.parentFile
                 }
             }
-            // calculate dirs
-            inputDir.asFileTree.forEach {
-                it.relativeTo(file.parentFile).allParents().forEach { p ->
-                    map[p.path.replace(File.separatorChar, '/')] = ""
-                }
-            }
-            serialize(map.toSortedMap(), symlinks.get())
+            serialize(map, symlinks.get())
         }
     }
 }

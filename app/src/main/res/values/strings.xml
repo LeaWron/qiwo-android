@@ -371,4 +371,16 @@
     <string name="qiwo_receive_preview_updates_summary">Include RC and other preview versions when checking for updates. Off by default.</string>
     <string name="qiwo_auto_check_update_summary">Check the release feed when opening this settings app, at most once a day. The keyboard itself never accesses the network.</string>
     <string name="qiwo_shadowed_moved">Moved %d stale copies that shadowed the bundled input data into a backup folder; redeploying Rime…</string>
+    <string name="qiwo_dynamic_hitbox">动态拼音触控热区</string>
+    <string name="qiwo_dynamic_hitbox_summary">仅在中文全拼边缘误触时智能修正，不影响中心点击与英文输入</string>
+    <string name="qiwo_spelling_correction">智能邻键纠错</string>
+    <string name="qiwo_spelling_correction_summary">控制 Rime spelling_correction；需安装并启用万象语法模型，下一次按键时生效</string>
+    <string name="qiwo_spelling_correction_comment">纠错显示拼音提示</string>
+    <string name="qiwo_spelling_correction_comment_summary">显示纠错候选的规范拼音，也可在 Rime 方案选单中切换</string>
+    <string name="qiwo_dynamic_hitbox_strength">动态触控热区强度</string>
+    <string name="qiwo_dynamic_hitbox_strength_summary">每侧 %1$d%% · 中心宽高各 %2$d%% 锁定</string>
+    <string name="qiwo_dynamic_hitbox_strength_explanation">四边各占按键宽/高的 15%–45%，默认每侧 32%、中心宽高各 36%。数值越大，边缘容错越强、中心锁定区越小。</string>
+    <string name="qiwo_hitbox_preview_center">中心锁定区 %1$d%%</string>
+    <string name="qiwo_hitbox_preview_edge">边缘修正带 %1$d%%</string>
+    <string name="qiwo_hitbox_preview_description">三个示意按键：四边各 %1$d%% 为边缘修正带，中心宽高各 %2$d%% 始终保持原键。</string>
 </resources>

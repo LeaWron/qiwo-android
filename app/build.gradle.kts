@@ -74,6 +74,7 @@ fcitxComponent {
         "usr/share/fcitx5/inputmethod/$it.conf"
     }
     installPrebuiltAssets = true
+    replaceConfigDirectories = mapOf("fcitx5-rime" to listOf("usr/share/rime-data"))
 }
 
 ksp {
@@ -150,6 +151,9 @@ configurations {
 
 // Package the same pinned assistant UI and Rust core used by desktop hosts.
 val assistantSource = rootProject.file("qiwo-companion")
+// Allow a local build to supply pinned UI assets without restoring deleted source files.
+val assistantUi = providers.environmentVariable("QIWO_ASSISTANT_UI_DIR")
+    .map { rootProject.file(it) }.getOrElse(assistantSource.resolve("dist"))
 val assistantAssets = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/assets"))
 val assistantLibraries = objects.directoryProperty().convention(layout.buildDirectory.dir("generated/qiwo-assistant/jniLibs"))
 val buildSharedAssistant by tasks.registering(Exec::class) {
@@ -157,7 +161,7 @@ val buildSharedAssistant by tasks.registering(Exec::class) {
     inputs.property("assistantCommit", providers.exec {
         commandLine("git", "-C", assistantSource, "rev-parse", "HEAD")
     }.standardOutput.asText.map { it.trim() })
-    inputs.dir(assistantSource.resolve("dist"))
+    inputs.dir(assistantUi)
     inputs.dir(assistantSource.resolve("mobile-core/src"))
     inputs.file(assistantSource.resolve("mobile-core/Cargo.toml"))
     inputs.file(assistantSource.resolve("mobile-core/Cargo.lock"))
@@ -168,6 +172,7 @@ val buildSharedAssistant by tasks.registering(Exec::class) {
     doFirst {
         commandLine("python3", rootProject.file("tools/build-assistant.py"),
             "--source", assistantSource,
+            "--ui", assistantUi,
             "--ndk", androidComponents.sdkComponents.ndkDirectory.get().asFile,
             "--assets", assistantAssets.get().asFile,
             "--libraries", assistantLibraries.get().asFile,
@@ -179,3 +184,17 @@ androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(buildSharedAssistant) { assistantLibraries }
 }
 tasks.named("preBuild") { dependsOn(buildSharedAssistant) }
+
+// Fail the release build before delivery if a descriptor and packaged assets disagree.
+val checkReleaseApkAssets by tasks.registering(Exec::class) {
+    dependsOn("packageRelease")
+    doFirst {
+        val apks = layout.buildDirectory.dir("outputs/apk/release").get().asFile
+            .listFiles { file -> file.extension == "apk" }?.sortedBy { it.name }.orEmpty()
+        check(apks.isNotEmpty()) { "No release APKs to validate" }
+        commandLine(listOf("python3", rootProject.file("tools/check-apk-assets.py")) + apks)
+    }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    dependsOn(checkReleaseApkAssets)
+}

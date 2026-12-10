@@ -12,8 +12,10 @@ import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import androidx.transition.Slide
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
@@ -32,6 +34,7 @@ import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
+import timber.log.Timber
 
 class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), EssentialWindow,
     InputBroadcastReceiver {
@@ -67,10 +70,73 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private val keyboards: HashMap<String, BaseKeyboard> by lazy {
         hashMapOf(
-            TextKeyboard.Name to TextKeyboard(context, theme),
+            TextKeyboard.Name to TextKeyboard(context, theme).apply {
+                updateSpellingCorrection = ::synchronizeRimeOptions
+                pinyinContext = {
+                    val diagnostics = AppPrefs.getInstance().internal.verboseLog.getValue()
+                    if (diagnostics && passwordInput) Timber.i("PinyinHitbox gate=password")
+                    if (passwordInput) null else fcitx.runImmediately {
+                        if (inputMethodEntryCached.uniqueName != "rime") {
+                            if (diagnostics) Timber.i("PinyinHitbox gate=ime:%s", inputMethodEntryCached.uniqueName)
+                            null
+                        } else {
+                            val state = getAddonSubConfig("rime", "qiwo-input-state").findByName("cfg")
+                            val raw = state?.findByName("RawInput")?.value.orEmpty()
+                            val enabled = state?.findByName("Enabled")?.value == "True"
+                            // Verbose diagnostics expose only known test prefixes or a length.
+                            if (diagnostics) Timber.i("PinyinHitbox schema=%s enabled=%s raw=%s",
+                                state?.findByName("Schema")?.value, enabled,
+                                raw.takeIf { it in setOf("zh", "q", "b", "n") } ?: "length=${raw.length}")
+                            if (enabled) raw else null
+                        }
+                    }
+                }
+            },
             NumberKeyboard.Name to NumberKeyboard(context, theme)
         )
     }
+    private var lastCorrection: Boolean? = null
+    private var lastCorrectionComment: Boolean? = null
+
+    private fun synchronizeRimeOptions() {
+        val prefs = AppPrefs.getInstance().keyboard
+        fcitx.runImmediately {
+            val correction = prefs.spellingCorrection.getValue()
+            val comment = prefs.spellingCorrectionComment.getValue()
+            suspend fun apply(path: String, enabled: Boolean) =
+                setAddonSubConfig("rime", "$path-${if (enabled) "on" else "off"}", RawConfig())
+            if (lastCorrection != correction) {
+                apply("qiwo-correction", correction)
+                lastCorrection = correction
+            }
+            if (lastCorrectionComment != comment) {
+                apply("qiwo-correction-comment", comment)
+                lastCorrectionComment = comment
+            }
+            val state = getAddonSubConfig("rime", "qiwo-input-state").findByName("cfg")
+            if (state?.findByName("OptionsAvailable")?.value == "True") {
+                val actualCorrection = state.findByName("Correction")?.value == "True"
+                val actualComment = state.findByName("CorrectionComment")?.value == "True"
+                if (actualCorrection != correction) {
+                    lastCorrection = actualCorrection
+                    prefs.spellingCorrection.setValue(actualCorrection)
+                    apply("qiwo-correction", actualCorrection)
+                }
+                if (actualComment != comment) {
+                    lastCorrectionComment = actualComment
+                    prefs.spellingCorrectionComment.setValue(actualComment)
+                    apply("qiwo-correction-comment", actualComment)
+                }
+            }
+        }
+    }
+
+    override fun onStatusAreaUpdate(actions: Array<Action>) {
+        synchronizeRimeOptions()
+    }
+
+    private var passwordInput = true
+
     private var currentKeyboardName = ""
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
 
@@ -139,6 +205,14 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     }
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        passwordInput = when (info.inputType and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
         val targetLayout = when (info.inputType and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER -> NumberKeyboard.Name
             InputType.TYPE_CLASS_PHONE -> NumberKeyboard.Name

@@ -46,6 +46,13 @@ object RimeShadowGuard {
             if (isPersonal(rel)) return@forEach
             val shadow = File(userDir, rel)
             if (!shadow.isFile) return@forEach
+            // An installed optional model plus its explicit grammar selection is user
+            // configuration, not a stale bundled copy. Keep it across APK upgrades.
+            if (rel == "qiwo_grammar.yaml" &&
+                File(userDir, "wanxiang-lts-zh-hans.gram").isFile &&
+                shadow.useLines { lines ->
+                    lines.any { it.trim().matches(Regex("language:\\s*[\"']?wanxiang-lts-zh-hans[\"']?\\s*(#.*)?")) }
+                }) return@forEach
             val dest = File(backupRoot, rel)
             dest.parentFile?.mkdirs()
             val ok = shadow.renameTo(dest) || runCatching {

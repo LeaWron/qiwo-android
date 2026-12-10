@@ -7,6 +7,8 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
+import org.fcitx.fcitx5.android.qiwo.input.LetterKeyRect
+import org.fcitx.fcitx5.android.qiwo.input.PinyinHitboxAdvisor
 import androidx.annotation.Keep
 import androidx.core.view.allViews
 import org.fcitx.fcitx5.android.R
@@ -19,12 +21,51 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import splitties.views.imageResource
+import timber.log.Timber
 
 @SuppressLint("ViewConstructor")
 class TextKeyboard(
     context: Context,
     theme: Theme
 ) : BaseKeyboard(context, theme, Layout) {
+
+    var updateSpellingCorrection: (() -> Unit)? = null
+    var pinyinContext: (() -> String?)? = null
+
+    override val customTouchDispatch: Boolean
+        get() = AppPrefs.getInstance().keyboard.dynamicPinyinHitbox.getValue()
+
+    override fun adjustTouchTarget(x: Float, y: Float, direct: TouchTarget): TouchTarget {
+        val diagnostics = AppPrefs.getInstance().internal.verboseLog.getValue()
+        if (diagnostics) Timber.i("PinyinHitbox dispatch=%s caps=%s", customTouchDispatch, capsState)
+        if (!customTouchDispatch || capsState != CapsState.None) return direct
+        fun letter(target: TouchTarget): Char? =
+            (target.view as? TextKeyView)?.def?.let { it as? KeyDef.Appearance.AltText }
+                ?.displayText?.singleOrNull()?.lowercaseChar()?.takeIf { it in 'a'..'z' }
+        if (letter(direct) == null) return direct
+        val raw = pinyinContext?.invoke() ?: return direct
+        val valid = PinyinHitboxAdvisor.validNextLetters(raw)
+        if (valid.isEmpty()) return direct
+        val targets = keyTouchTargets()
+        val keys = targets.mapIndexedNotNull { index, target ->
+            val c = letter(target) ?: return@mapIndexedNotNull null
+            target.hitRect.let {
+                LetterKeyRect(index, c, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat())
+            }
+        }
+        val edgeRatio = (AppPrefs.getInstance().keyboard.dynamicPinyinHitboxStrength.getValue() / 100f)
+            .coerceIn(0.15f, 0.45f)
+        val index = PinyinHitboxAdvisor.resolveLetterTarget(x, y, keys, valid, edgeRatio) ?: return direct
+        val target = targets[index]
+        if (diagnostics) Timber.i("PinyinHitbox redirected=%s->%s", letter(direct), letter(target))
+        val rect = target.hitRect
+        // Project the down point into the new key and preserve subsequent gesture deltas.
+        return TouchTarget(
+            target.view, rect,
+            x.coerceIn(rect.left.toFloat(), rect.right - 1f) - x,
+            y.coerceIn(rect.top.toFloat(), rect.bottom - 1f) - y
+        )
+    }
 
     enum class CapsState { None, Once, Lock }
 
@@ -120,6 +161,7 @@ class TextKeyboard(
     private fun transformPunctuation(p: String) = punctuationMapping.getOrDefault(p, p)
 
     override fun onAction(action: KeyAction, source: KeyActionListener.Source) {
+        updateSpellingCorrection?.invoke()
         var transformed = action
         when (action) {
             is KeyAction.FcitxKeyAction -> when (source) {

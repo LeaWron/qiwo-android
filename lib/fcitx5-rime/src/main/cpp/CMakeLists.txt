@@ -79,6 +79,8 @@ install(DIRECTORY "${FROST_DIR}/"
         PATTERN ".git*" EXCLUDE
         PATTERN ".github" EXCLUDE
         PATTERN "tools" EXCLUDE
+        PATTERN "optional_dicts" EXCLUDE
+        PATTERN "qiwo_grammar.wanxiang.yaml" EXCLUDE
         PATTERN "README.md" EXCLUDE
         # Qiwo: 桌面版平台层（express_editor）只给桌面打包覆盖用，移动端不装
         PATTERN "qiwo_platform.desktop.yaml" EXCLUDE

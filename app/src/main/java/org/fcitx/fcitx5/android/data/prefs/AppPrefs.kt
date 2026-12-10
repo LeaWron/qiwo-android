@@ -187,6 +187,27 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "ms",
             10
         )
+        val dynamicPinyinHitbox = switch(
+            R.string.qiwo_dynamic_hitbox, "qiwo_dynamic_pinyin_hitbox", true,
+            R.string.qiwo_dynamic_hitbox_summary
+        )
+        val dynamicPinyinHitboxStrength = int(
+            R.string.qiwo_dynamic_hitbox_strength,
+            "qiwo_dynamic_pinyin_hitbox_strength",
+            32,
+            15,
+            45,
+            "%",
+            1
+        ) { dynamicPinyinHitbox.getValue() }
+        val spellingCorrection = switch(
+            R.string.qiwo_spelling_correction, "qiwo_spelling_correction", true,
+            R.string.qiwo_spelling_correction_summary
+        )
+        val spellingCorrectionComment = switch(
+            R.string.qiwo_spelling_correction_comment, "qiwo_spelling_correction_comment", false,
+            R.string.qiwo_spelling_correction_comment_summary
+        )
         // Qiwo: 退格上滑清空——显式开关 + 触发延迟（滑上后按住超过该时长
         // 才显示「清空」并武装，可滑回取消）
         val backspaceSwipeClear = switch(
