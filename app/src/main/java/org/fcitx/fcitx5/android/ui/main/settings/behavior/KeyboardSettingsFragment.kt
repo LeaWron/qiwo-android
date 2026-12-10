@@ -14,7 +14,29 @@ import org.fcitx.fcitx5.android.ui.main.settings.DialogSeekBarPreference
 
 class KeyboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard) {
 
+    private val grammarModels by lazy { GrammarModelController(this) }
+
+    override fun onResume() {
+        super.onResume()
+        grammarModels.refresh()
+    }
+
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
+        val correctionKey = AppPrefs.getInstance().keyboard.spellingCorrection.key
+        // Assign orders before adding an external action so it can sit next to correction.
+        val entries = (0 until screen.preferenceCount).map { screen.getPreference(it) }
+        entries.forEachIndexed { index, preference -> preference.order = index * 2 }
+        val correction = screen.findPreference<Preference>(AppPrefs.getInstance().keyboard.spellingCorrectionComment.key)
+            ?: screen.findPreference<Preference>(correctionKey)
+        val model = Preference(screen.context).apply {
+            key = "qiwo_grammar_model"
+            setTitle(R.string.qiwo_grammar_model)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+            order = (correction?.order ?: 0) + 1
+        }
+        screen.addPreference(model)
+        grammarModels.bind(model)
         val strength = AppPrefs.getInstance().keyboard.dynamicPinyinHitboxStrength
         screen.findPreference<DialogSeekBarPreference>(strength.key)?.apply {
             dialogMessage = getString(R.string.qiwo_dynamic_hitbox_strength_explanation)

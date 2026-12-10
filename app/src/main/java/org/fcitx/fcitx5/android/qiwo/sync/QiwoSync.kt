@@ -365,6 +365,36 @@ object QiwoSync {
         } finally { FcitxDaemon.disconnect(javaClass.name) }
     }
 
+    /** Grammar files can be mmapped by Rime: replace them only after the engine has stopped. */
+    suspend fun changeGrammarModel(change: () -> Unit): String = syncGate.withLock {
+        val name = javaClass.name + ".grammar"
+        val connection = FcitxDaemon.connect(name)
+        var leaseHeld = false
+        try {
+            awaitInputIdle()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                leaseHeld = connection.runOnReady { acquireSyncLease() }
+                val token = SyncChanges.begin(rimeUserDir, "deploy")
+                try {
+                    FcitxDaemon.stopFcitx()
+                    leaseHeld = false // The stopped native instance released its lease.
+                    try { change() } finally { FcitxDaemon.startFcitx() }
+                    nativeOperation(connection, "qiwo-deploy")
+                    SyncChanges.complete(rimeUserDir, token, "succeeded")
+                    "部署完成"
+                } catch (error: Exception) {
+                    SyncChanges.complete(rimeUserDir, token, "failed")
+                    throw error
+                }
+            }
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                finally { FcitxDaemon.disconnect(name) }
+            }
+        }
+    }
+
     private fun ensureInstallationId(deviceId: String): Boolean {
         if (deviceId.isBlank()) return false
         // 净化后再写入：原样拼接会让引号/换行破坏 installation.yaml

@@ -18,6 +18,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.qiwo.data.RimeUpgradeCleanup
 import org.fcitx.fcitx5.android.qiwo.data.RimeShadowGuard
 import org.fcitx.fcitx5.android.qiwo.sync.QiwoSync
 import org.fcitx.fcitx5.android.utils.toast
@@ -431,17 +432,26 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
         override fun nativeStartup() {
             DataManager.sync()
+            val upgrade = runCatching {
+                RimeUpgradeCleanup.run(
+                    File(DataManager.dataDir, "usr/share/rime-data"), QiwoSync.rimeUserDir,
+                    DataManager.rimeAssetsFingerprint, DataManager.rimeAssetsChanged
+                )
+            }.onFailure {
+                Timber.w(it, "Rime upgrade cleanup failed; retry on next startup")
+                ContextCompat.getMainExecutor(context).execute { context.toast(R.string.qiwo_rime_upgrade_failed) }
+            }.getOrDefault(RimeUpgradeCleanup.Result(false))
             // Qiwo: fcitx 起来前清理用户目录里遮蔽共享数据的旧副本（挪进备份目录），
             // 有挪动则在就绪后强制全量重新部署，让内置数据更新真正生效
             val shadowed = runCatching {
                 RimeShadowGuard.run(File(DataManager.dataDir, "usr/share/rime-data"), QiwoSync.rimeUserDir)
             }.onFailure { Timber.w(it, "RimeShadowGuard failed") }.getOrDefault(0)
-            if (shadowed > 0) {
+            if (shadowed > 0 || upgrade.changed) {
                 // Pending downloaded configuration must remain unapplied across restarts.
                 pendingRimeDeploy = runCatching {
                     org.fcitx.fcitx5.android.qiwo.sync.SyncChanges.pending(QiwoSync.rimeUserDir).deploy.isEmpty()
                 }.getOrDefault(false)
-                ContextCompat.getMainExecutor(context).execute {
+                if (shadowed > 0) ContextCompat.getMainExecutor(context).execute {
                     context.toast(context.getString(R.string.qiwo_shadowed_moved, shadowed))
                 }
             }

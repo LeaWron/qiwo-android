@@ -21,7 +21,8 @@ object RimeShadowGuard {
     const val BACKUP_DIR = "qiwo-shadowed-backup"
 
     private val PERSONAL_FILES = setOf(
-        "custom_phrase.txt", "installation.yaml", "user.yaml", "default.custom.yaml"
+        "custom_phrase.txt", "installation.yaml", "user.yaml", "default.custom.yaml",
+        "wanxiang-lts-zh-hans.gram"
     )
     private val PERSONAL_DIRS = setOf("sync", "build", ".qiwo-sync", BACKUP_DIR, "trash")
 

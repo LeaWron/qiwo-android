@@ -12,6 +12,7 @@ import android.os.Build
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.qiwo.data.RimeUpgradeCleanup
 import org.fcitx.fcitx5.android.core.data.DataManager.dataDir
 import org.fcitx.fcitx5.android.utils.FileUtil
 import org.fcitx.fcitx5.android.utils.appContext
@@ -41,6 +42,11 @@ object DataManager {
     private val json by lazy { Json { prettyPrint = true } }
 
     var synced = false
+        private set
+
+    var rimeAssetsFingerprint = ""
+        private set
+    var rimeAssetsChanged = false
         private set
 
     // should be consistent with the deserialization in DataDescriptorPlugin (:build-logic)
@@ -268,9 +274,13 @@ object DataManager {
                 }
             }
         }
+        val installedDescriptor = newHierarchy.downToDataDescriptor()
+        rimeAssetsFingerprint = RimeUpgradeCleanup.fingerprint(installedDescriptor.files)
+        rimeAssetsChanged = rimeAssetsFingerprint != RimeUpgradeCleanup.fingerprint(oldDescriptor.files) ||
+            actions.any { it.path.startsWith("usr/share/rime-data/") }
         // save the new hierarchy as the data descriptor to be used in the next run
         destDescriptorFile.bufferedWriter().use {
-            it.write(serializeDataDescriptor(newHierarchy.downToDataDescriptor()))
+            it.write(serializeDataDescriptor(installedDescriptor))
         }
         callbacks.forEach { it() }
         callbacks.clear()
