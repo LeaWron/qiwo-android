@@ -194,7 +194,7 @@ class WebDavClientTest {
      * 全部意义：不设 streaming mode 时 HttpURLConnection 为了算 Content-Length
      * 会把请求体整份缓冲。
      *
-     * 所以这里直接断言源码。qiwo-win / qiwo-mac / qiwo-lin 对同类无法运行时观察
+     * 所以这里直接断言源码。qiwo-win / qiwo-mac / qiwo-ibus 对同类无法运行时观察
      * 的性质用的也是这个办法。
      */
     @Test

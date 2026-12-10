@@ -11,7 +11,7 @@
 - `main`：Qiwo 开发主线（默认分支），保持「上游 + 薄补丁」形态，
   定期 rebase 到新的 master
 
-  原名 `dev/qiwo`，改为 `main` 与其余六仓（qiwo-win / qiwo-lin / qiwo-mac /
+  原名 `dev/qiwo`，改为 `main` 与其余六仓（qiwo-win / qiwo-ibus / qiwo-mac /
   qiwo-sync-core / qiwo-input-format-core / qiwo-rime-data）一致：
   `main` 是我们的主线，`master` 是上游的主线。
 

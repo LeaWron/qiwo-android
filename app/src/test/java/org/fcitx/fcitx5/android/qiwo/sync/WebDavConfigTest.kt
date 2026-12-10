@@ -123,7 +123,7 @@ class WebDavConfigTest {
      * 是不是内部存储由 QiwoSync 决定——而它取 appContext，JVM 单测里拿不到，
      * 所以那处改回 getExternalFilesDir() 不会有任何测试变红。
      *
-     * 只能断言源码。qiwo-win / qiwo-mac / qiwo-lin 对同类无法运行时观察的性质
+     * 只能断言源码。qiwo-win / qiwo-mac / qiwo-ibus 对同类无法运行时观察的性质
      * 用的也是这个办法。
      */
     @Test
