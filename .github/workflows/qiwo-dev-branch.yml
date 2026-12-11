@@ -150,14 +150,20 @@ jobs:
           android.injected.signing.key.password=android
           EOF
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :plugin:assistant:assembleDebug -PbuildABI=x86_64
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          signer=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -1)
           fingerprint() {
-            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+            "$signer" verify --print-certs "$1" | awk -F': ' 'tolower($0) ~ /sha-256 digest:/ {print $2; exit}'
           }
-          host=$(fingerprint app/build/outputs/apk/debug/*-x86_64-debug.apk)
-          plugin=$(fingerprint plugin/assistant/build/outputs/apk/debug/*-x86_64-debug.apk)
+          host_apk=$(ls app/build/outputs/apk/debug/*-x86_64-debug.apk | head -1)
+          plugin_apk=$(ls plugin/assistant/build/outputs/apk/debug/*-x86_64-debug.apk | head -1)
+          host=$(fingerprint "$host_apk")
+          plugin=$(fingerprint "$plugin_apk")
           echo "Debug APK certificate SHA-256: host=$host plugin=$plugin"
-          [[ -n "$host" && "$host" == "$plugin" ]]
+          if [[ -z "$host" || "$host" != "$plugin" ]]; then
+            "$signer" verify --print-certs "$host_apk" || true
+            "$signer" verify --print-certs "$plugin_apk" || true
+            exit 1
+          fi
       - name: Save shared assistant build cache
         if: steps.assistant-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
