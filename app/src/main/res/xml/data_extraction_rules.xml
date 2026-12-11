@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="qiwo_ai_private.xml" />
         <exclude
             domain="file"
             path="usr" />
@@ -15,6 +16,7 @@
             path="README.md" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="qiwo_ai_private.xml" />
         <exclude
             domain="file"
             path="usr" />

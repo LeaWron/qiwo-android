@@ -132,6 +132,7 @@ class GrammarModelManagerTest {
         val manager = GrammarModelManager()
         assertEquals(GrammarModelManager.WANXIANG.url, manager.downloadUrl())
         assertEquals("https://mirror.example/" + GrammarModelManager.WANXIANG.url, manager.downloadUrl(" https://mirror.example/ "))
+        assertEquals("https://mirror.example/" + GrammarModelManager.WANXIANG.url, manager.downloadUrl(" https://mirror.example "))
         assertThrows(IllegalArgumentException::class.java) { GrammarModelManager(model("file:/tmp/model")).downloadUrl() }
     }
 

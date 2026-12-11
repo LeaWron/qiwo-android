@@ -65,7 +65,8 @@ class GrammarModelManager(
     }
 
     fun downloadUrl(mirrorPrefix: String = ""): String {
-        val url = mirrorPrefix.trim() + model.url
+        val prefix = mirrorPrefix.trim()
+        val url = if (prefix.isEmpty() || prefix.endsWith("/")) prefix + model.url else "$prefix/${model.url}"
         require(URL(url).protocol in setOf("http", "https")) { "Mirror must use HTTP or HTTPS" }
         return url
     }

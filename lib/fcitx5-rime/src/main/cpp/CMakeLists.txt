@@ -54,6 +54,8 @@ if(NOT QIWO_RIME_PATCH_RESULT EQUAL 0)
   message(FATAL_ERROR "Qiwo native safe-sync source preparation failed")
 endif()
 add_subdirectory("${QIWO_RIME_PATCHED}" fcitx5-rime)
+# Export the loopback-only transport from the existing Lua host, not a second VM.
+target_sources(rime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/qiwo-ai-transport.cpp")
 
 # Qiwo: ship qiwo-rime-data as the shared rime data (product schema set),
 # instead of the upstream plugin's luna-pinyin base data. Installed with
@@ -85,3 +87,12 @@ install(DIRECTORY "${FROST_DIR}/"
         # Qiwo: 桌面版平台层（express_editor）只给桌面打包覆盖用，移动端不装
         PATTERN "qiwo_platform.desktop.yaml" EXCLUDE
         )
+
+# Android dlopen resolves packaged libraries in the app linker namespace. Never
+# load executable code from the external Rime user directory. Keep data submodule untouched.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FROST_DIR}/lua/ai_fallback_bridge.lua")
+file(READ "${FROST_DIR}/lua/ai_fallback_bridge.lua" QIWO_AI_BRIDGE)
+string(REPLACE "root .. \"qiwo_ai_transport.\" .. ext" "\"librime.so\"" QIWO_AI_BRIDGE "${QIWO_AI_BRIDGE}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ai_fallback_bridge.lua" "${QIWO_AI_BRIDGE}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ai_fallback_bridge.lua"
+        DESTINATION "${FCITX_INSTALL_DATADIR}/rime-data/lua" COMPONENT config)

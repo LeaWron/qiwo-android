@@ -455,6 +455,11 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                     context.toast(context.getString(R.string.qiwo_shadowed_moved, shadowed))
                 }
             }
+            if (org.fcitx.fcitx5.android.qiwo.ai.AiFallbackRuntime.restore()) {
+                pendingRimeDeploy = runCatching {
+                    org.fcitx.fcitx5.android.qiwo.sync.SyncChanges.pending(QiwoSync.rimeUserDir).deploy.isEmpty()
+                }.getOrDefault(false)
+            }
             val locale = Locales.fcitxLocale
             val dataDir = DataManager.dataDir.absolutePath
             val plugins = DataManager.getLoadedPlugins()
@@ -535,6 +540,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         }
 
         override fun nativeExit() {
+            runCatching { org.fcitx.fcitx5.android.qiwo.ai.AiFallbackRuntime.stop() }
             exitFcitx()
         }
 
