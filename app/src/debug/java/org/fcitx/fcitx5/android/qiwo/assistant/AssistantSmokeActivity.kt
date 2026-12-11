@@ -15,5 +15,5 @@ class AssistantSmokeActivity: AppCompatActivity() {
         assistant=AssistantFragment()
         supportFragmentManager.beginTransaction().add(container.id,assistant).commitNow()
     }
-    fun webView()=assistant.requireView() as WebView
+    fun webView(): WebView? = assistant.mountedWebView
 }

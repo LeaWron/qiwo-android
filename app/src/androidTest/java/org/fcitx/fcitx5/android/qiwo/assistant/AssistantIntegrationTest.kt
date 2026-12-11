@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.qiwo.assistant
 import androidx.test.rule.ActivityTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -31,7 +32,7 @@ class AssistantIntegrationTest {
     private fun evaluate(script: String): String {
         val latch=CountDownLatch(1);var value=""
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            activity.activity.webView().evaluateJavascript(script) { value=it;latch.countDown() }
+            requireNotNull(activity.activity.webView()).evaluateJavascript(script) { value=it;latch.countDown() }
         }
         assertTrue("WebView callback timed out", latch.await(5,TimeUnit.SECONDS))
         return value
@@ -45,8 +46,15 @@ class AssistantIntegrationTest {
         assertEquals(1,actual.getInt("api"))
     }
     @Test fun sharedUiConnectsToAndroidWithoutTauri() {
+        runBlocking {
+            withTimeout(30_000) {
+                withContext(Dispatchers.Main) {
+                    while (activity.activity.webView() == null) delay(100)
+                }
+            }
+        }
         val deadline=System.currentTimeMillis()+30_000
-        while(evaluate("!!document.getElementById('save') && !document.getElementById('save').disabled")!="true") {
+        while(evaluate("document.getElementById('androidSettingsRow')?.hidden === false && !document.getElementById('save').disabled")!="true") {
             assertTrue("Shared assistant did not initialize: "+evaluate("document.body.innerText"),System.currentTimeMillis()<deadline)
             Thread.sleep(200)
         }

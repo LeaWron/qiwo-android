@@ -22,7 +22,7 @@ class AssistantPluginIntegrationTest {
         val html=component.assets.open("assistant/index.html").bufferedReader().use { it.readText() }
         assertTrue(html.contains("更新助手"))
         val host=context.packageManager.getPackageInfo(context.packageName,0)
-        assertTrue(host.versionName!!.startsWith("0.2.11"))
+        assertEquals(org.fcitx.fcitx5.android.BuildConfig.VERSION_NAME, host.versionName)
     }
     @Test fun replacingOnlyPluginLoadsNewCoreWithoutRestartingHost()=runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()

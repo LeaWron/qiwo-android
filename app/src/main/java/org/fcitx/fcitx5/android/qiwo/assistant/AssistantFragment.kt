@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream
 /** Only packaged first-party HTML can access the assistant command bridge. */
 class AssistantFragment : Fragment() {
     private var web: WebView? = null
+    internal val mountedWebView: WebView? get() = web?.takeIf { it.parent === view }
     private var componentIdentity = ""
     private var componentAssets: android.content.res.AssetManager? = null
     private val origin = "https://qiwo-assistant.invalid"

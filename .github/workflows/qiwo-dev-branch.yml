@@ -138,8 +138,26 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest
 
-      - name: Build emulator test APKs
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :plugin:assistant:assembleDebug -PbuildABI=x86_64
+      - name: Build emulator test APKs with one job-local signing key
+        run: |
+          key="$RUNNER_TEMP/assistant-integration.jks"
+          keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug" -keyalg RSA -validity 2
+          # Supply the same signing inputs to this build and the later connected test build.
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<EOF
+          android.injected.signing.store.file=$key
+          android.injected.signing.store.password=android
+          android.injected.signing.key.alias=androiddebugkey
+          android.injected.signing.key.password=android
+          EOF
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :plugin:assistant:assembleDebug -PbuildABI=x86_64
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          fingerprint() {
+            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
+          host=$(fingerprint app/build/outputs/apk/debug/*-x86_64-debug.apk)
+          plugin=$(fingerprint plugin/assistant/build/outputs/apk/debug/*-x86_64-debug.apk)
+          echo "Debug APK certificate SHA-256: host=$host plugin=$plugin"
+          [[ -n "$host" && "$host" == "$plugin" ]]
       - name: Save shared assistant build cache
         if: steps.assistant-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
