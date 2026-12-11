@@ -19,8 +19,8 @@ object Versions {
     // NOTE: increase this value to bump version code
     // Qiwo: 每次公开发布（含 RC）都递增，与显示版本号独立。
     // RC → 后续 RC → 正式版也必须递增，保证 Android 允许覆盖升级。
-    const val baseVersionCode = 32
-    const val baseVersionName = "0.2.11"
+    const val baseVersionCode = 33
+    const val baseVersionName = "0.2.12"
 
     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     const val fallbackABI = "arm64-v8a"
