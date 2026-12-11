@@ -37,6 +37,30 @@ class GrammarModelManager(
             383928364L,
             "9dee9f9135e46dd953cfd4d233d566d839f2447738503d6047211b2313ef8bf6"
         )
+        private var cached: Pair<Long, Model>? = null
+
+        @Synchronized fun releaseModel(): Model {
+            val now = System.currentTimeMillis()
+            cached?.takeIf { now < it.first }?.let { return it.second }
+            val connection = URL("https://raw.githubusercontent.com/LeaWron/qiwo-releases/main/updates/grammar-models.json")
+                .openConnection() as HttpURLConnection
+            connection.connectTimeout = 3000
+            connection.readTimeout = 3000
+            val release = try {
+                val index = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                require(index.getInt("schema") == 1)
+                val models = index.getJSONArray("models")
+                val entry = (0 until models.length()).map(models::getJSONObject).single {
+                    it.getString("id") == "wanxiang-lts-zh-hans" && it.getString("filename") == FILE_NAME
+                }
+                Model(entry.getString("url"), entry.getLong("size"), entry.getString("sha256")).also {
+                    require(URL(it.url).protocol == "https" && it.size > 0 && it.sha256.matches(Regex("[a-f0-9]{64}")))
+                }
+            } catch (_: Exception) { null } finally { connection.disconnect() }
+            val model = release ?: WANXIANG
+            cached = (now + if (release == null) 60_000L else 3_600_000L) to model
+            return model
+        }
         val GRAMMAR_CONFIG = """
             grammar:
               language: wanxiang-lts-zh-hans

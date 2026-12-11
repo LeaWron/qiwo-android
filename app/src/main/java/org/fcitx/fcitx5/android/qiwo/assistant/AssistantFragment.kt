@@ -27,10 +27,12 @@ class AssistantFragment : Fragment() {
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        val commands=AssistantCommands(requireActivity(), lifecycleScope)
-        val component=runCatching { AssistantPlugin.resolve(requireContext()) }.getOrElse { error ->
-            return android.widget.TextView(requireContext()).apply { text=error.message ?: "助手插件无法加载";setPadding(32,32,32,32) }
-        }
+        return android.widget.FrameLayout(inflater.context)
+    }
+
+    private fun showComponent(component: AssistantPlugin.Component) {
+        val container = view as? android.widget.FrameLayout ?: return
+        val commands = AssistantCommands(requireActivity(), viewLifecycleOwner.lifecycleScope)
         componentIdentity=component.identity
         componentAssets=component.assets
         val view=WebView(requireContext())
@@ -61,7 +63,7 @@ class AssistantFragment : Fragment() {
                 val parent=view.parent as? ViewGroup
                 parent?.removeView(view)
                 view.destroy()
-                parent?.addView(android.widget.TextView(requireContext()).apply {
+                parent?.addView(android.widget.TextView(context ?: return true).apply {
                     text="助手页面进程已退出，请返回后重新打开助手。同步和待处理记录保留。"
                     setPadding(32,32,32,32)
                 })
@@ -95,16 +97,29 @@ class AssistantFragment : Fragment() {
             }
         },"QiwoAndroid")
         view.loadUrl("$origin/")
-        return view
+        container.removeAllViews()
+        container.addView(view)
     }
     override fun onResume() {
         super.onResume()
         // The OS installer leaves the host APK intact. Re-entering the page selects the newly installed signed plugin.
-        val current=runCatching { AssistantPlugin.resolve(requireContext()).identity }.getOrNull()
-        if (current!=null && current!=componentIdentity && !org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.isBusy() && !AssistantTasks.isRunning()) {
-            componentAssets=AssistantPlugin.resolve(requireContext()).assets
-            componentIdentity=current
-            web?.reload()
+        val host = requireContext().applicationContext
+        val container = requireView() as android.widget.FrameLayout
+        viewLifecycleOwner.lifecycleScope.launch {
+            val component = withContext(Dispatchers.IO) { runCatching { AssistantPlugin.resolve(host) } }
+                .getOrElse {
+                    if (web == null) {
+                        container.removeAllViews()
+                        container.addView(android.widget.TextView(host).apply { text = it.message ?: "助手插件无法加载" })
+                    }
+                    return@launch
+                }
+            if (web == null) showComponent(component)
+            else if (component.identity != componentIdentity && !org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.isBusy() && !AssistantTasks.isRunning()) {
+                componentIdentity = component.identity
+                componentAssets = component.assets
+                web?.reload()
+            }
         }
     }
     override fun onDestroyView() {

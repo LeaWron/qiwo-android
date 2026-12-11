@@ -32,28 +32,37 @@ class TextKeyboard(
     var updateSpellingCorrection: (() -> Unit)? = null
     var pinyinContext: (() -> String?)? = null
 
-    override val customTouchDispatch: Boolean
-        get() = AppPrefs.getInstance().keyboard.dynamicPinyinHitbox.getValue()
-
-    override fun adjustTouchTarget(x: Float, y: Float, direct: TouchTarget): TouchTarget {
-        val diagnostics = AppPrefs.getInstance().internal.verboseLog.getValue()
-        if (diagnostics) Timber.i("PinyinHitbox dispatch=%s caps=%s", customTouchDispatch, capsState)
-        if (!customTouchDispatch || capsState != CapsState.None) return direct
-        fun letter(target: TouchTarget): Char? =
+    private var targets = emptyList<TouchTarget>()
+    private var keys = emptyList<LetterKeyRect>()
+    private val keyboardPrefs = AppPrefs.getInstance().keyboard
+    private val verboseLog = AppPrefs.getInstance().internal.verboseLog
+    private fun letter(target: TouchTarget): Char? =
             (target.view as? TextKeyView)?.def?.let { it as? KeyDef.Appearance.AltText }
                 ?.displayText?.singleOrNull()?.lowercaseChar()?.takeIf { it in 'a'..'z' }
-        if (letter(direct) == null) return direct
-        val raw = pinyinContext?.invoke() ?: return direct
-        val valid = PinyinHitboxAdvisor.validNextLetters(raw)
-        if (valid.isEmpty()) return direct
-        val targets = keyTouchTargets()
-        val keys = targets.mapIndexedNotNull { index, target ->
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        targets = keyTouchTargets()
+        keys = targets.mapIndexedNotNull { index, target ->
             val c = letter(target) ?: return@mapIndexedNotNull null
             target.hitRect.let {
                 LetterKeyRect(index, c, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat())
             }
         }
-        val edgeRatio = (AppPrefs.getInstance().keyboard.dynamicPinyinHitboxStrength.getValue() / 100f)
+    }
+
+    override val customTouchDispatch: Boolean
+        get() = keyboardPrefs.dynamicPinyinHitbox.getValue()
+
+    override fun adjustTouchTarget(x: Float, y: Float, direct: TouchTarget): TouchTarget {
+        val diagnostics = verboseLog.getValue()
+        if (diagnostics) Timber.i("PinyinHitbox dispatch=%s caps=%s", customTouchDispatch, capsState)
+        if (!customTouchDispatch || capsState != CapsState.None) return direct
+        if (letter(direct) == null) return direct
+        val raw = pinyinContext?.invoke() ?: return direct
+        val valid = PinyinHitboxAdvisor.validNextLetters(raw)
+        if (valid.isEmpty()) return direct
+        val edgeRatio = (keyboardPrefs.dynamicPinyinHitboxStrength.getValue() / 100f)
             .coerceIn(0.15f, 0.45f)
         val index = PinyinHitboxAdvisor.resolveLetterTarget(x, y, keys, valid, edgeRatio) ?: return direct
         val target = targets[index]

@@ -85,6 +85,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     fun init(context: Context) {
+        org.fcitx.fcitx5.android.qiwo.sync.restorePlatformDatabase(context.getDatabasePath("clbdb"))
         clbDb = Room
             .databaseBuilder(context, ClipboardDatabase::class.java, "clbdb")
             // allow wipe the database instead of crashing when downgrade

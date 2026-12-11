@@ -50,7 +50,7 @@ class GrammarModelController(private val fragment: Fragment) {
     fun refresh() {
         val request = ++revision
         fragment.lifecycleScope.launch {
-            val status = withContext(Dispatchers.IO) { runCatching { GrammarModelManager().status(QiwoSync.rimeUserDir) } }
+            val status = withContext(Dispatchers.IO) { runCatching { GrammarModelManager(GrammarModelManager.releaseModel()).status(QiwoSync.rimeUserDir) } }
             if (request != revision || !fragment.isAdded) return@launch
             preference?.summary = status.fold(::statusText) { fragment.getString(R.string.qiwo_grammar_status_unavailable) }
         }
@@ -66,7 +66,7 @@ class GrammarModelController(private val fragment: Fragment) {
 
     private fun showActions() {
         fragment.lifecycleScope.launch {
-            val status = withContext(Dispatchers.IO) { runCatching { GrammarModelManager().status(QiwoSync.rimeUserDir) } }
+            val status = withContext(Dispatchers.IO) { runCatching { GrammarModelManager(GrammarModelManager.releaseModel()).status(QiwoSync.rimeUserDir) } }
                 .getOrElse { fragment.requireContext().toast(R.string.qiwo_grammar_status_unavailable); return@launch }
             if (!fragment.isAdded || busy) return@launch
             val actions = when (status.state) {
@@ -140,7 +140,7 @@ class GrammarModelController(private val fragment: Fragment) {
                 withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()
                     val main = ContextCompat.getMainExecutor(context)
-                    val manager = GrammarModelManager(applyChange = { mutation ->
+                    val manager = GrammarModelManager(GrammarModelManager.releaseModel(), applyChange = { mutation ->
                         if (cancelled.get() || !job.isActive) throw CancellationException()
                         main.execute {
                             text.setText(R.string.qiwo_grammar_installing)

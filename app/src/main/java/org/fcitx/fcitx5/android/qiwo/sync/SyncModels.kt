@@ -68,7 +68,7 @@ object SyncConstants {
     const val REMOTE_MANIFEST = ".qiwo-sync-manifest.json"
     const val WEBDAV_INI = "$STATE_DIR/webdav.ini"
 
-    /** 下载暂存文件后缀，落盘完成后 rename 到位；FileSelector 排除它。 */
+    /** 下载暂存文件后缀，落盘完成后 rename 到位；共享同步核心 排除它。 */
     const val STAGING_SUFFIX = ".qiwo-part"
 }
 

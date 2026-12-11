@@ -212,7 +212,11 @@ object QiwoSync {
                 errors = listOf(error.message ?: "同步任务未完成，待处理记录已保留"))
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                try {
+                    if (leaseHeld) kotlinx.coroutines.withTimeout(5_000L) {
+                        connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                    }
+                }
                 finally { FcitxDaemon.disconnect(javaClass.name) }
             }
         }
@@ -228,14 +232,6 @@ object QiwoSync {
         suspend fun status(): String = connection.runOnReady {
             getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Phase") ?: error("输入法不支持安全同步，请升级齐我输入法")
         }
-        val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Protocol") }
-        check(protocol == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级" }
-        connection.runOnReady {
-            setAddonSubConfig("rime", operation)
-            check(getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Operation") == operation) {
-                "输入法正执行其他维护任务，请稍后重试"
-            }
-        }
         suspend fun waitSafely(): Boolean {
             while (true) {
                 val phase = status()
@@ -248,12 +244,32 @@ object QiwoSync {
                 kotlinx.coroutines.delay(100)
             }
         }
+        var started = false
         try {
-            check(waitSafely()) { "原生词库任务失败，待处理记录已保留" }
-        } catch (cancel: kotlinx.coroutines.CancellationException) {
-            val completed = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                connection.runOnReady { setAddonSubConfig("rime", "qiwo-cancel") }
+            val completed = kotlinx.coroutines.withTimeoutOrNull(300_000L) {
+                val protocol = connection.runOnReady { getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Protocol") }
+                check(protocol == "qiwo-sync-apply-v1") { "输入法不支持安全同步，请升级" }
+                connection.runOnReady {
+                    setAddonSubConfig("rime", operation)
+                    check(getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Operation") == operation) {
+                        "输入法正执行其他维护任务，请稍后重试"
+                    }
+                    started = true
+                }
                 waitSafely()
+            }
+            if (completed == null) {
+                if (started) kotlinx.coroutines.withTimeoutOrNull(5_000L) { connection.runOnReady { setAddonSubConfig("rime", "qiwo-cancel") } }
+                error("原生词库任务超时（5 分钟），待处理记录已保留")
+            }
+            check(completed) { "原生词库任务失败，待处理记录已保留" }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            if (!started) throw cancel
+            val completed = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    connection.runOnReady { setAddonSubConfig("rime", "qiwo-cancel") }
+                    waitSafely()
+                } ?: error("等待原生词库任务取消超时")
             }
             throw NativeOperationCancelled(completed)
         }
@@ -294,9 +310,12 @@ object QiwoSync {
     suspend fun awaitInputIdle() {
         val connection=FcitxDaemon.connect(javaClass.name+".idle")
         try {
-            while (!connection.runOnReady {
-                getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Quiet")?.equals("True",ignoreCase=true)==true
-            }) kotlinx.coroutines.delay(100)
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                while (!connection.runOnReady {
+                    getAddonSubConfig("rime", "qiwo-sync-state").syncStatusValue("Quiet")?.equals("True",ignoreCase=true)==true
+                }) kotlinx.coroutines.delay(100)
+                true
+            } ?: error("等待输入空闲超时（30 秒），请稍后重试")
         } finally { FcitxDaemon.disconnect(javaClass.name+".idle") }
     }
 
@@ -324,7 +343,11 @@ object QiwoSync {
             block()
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                try {
+                    if (leaseHeld) kotlinx.coroutines.withTimeout(5_000L) {
+                        connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                    }
+                }
                 finally { FcitxDaemon.disconnect(javaClass.name + ".assistant") }
             }
         }
@@ -389,7 +412,11 @@ object QiwoSync {
             }
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                try { if (leaseHeld) connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") } }
+                try {
+                    if (leaseHeld) kotlinx.coroutines.withTimeout(5_000L) {
+                        connection.runOnReady { setAddonSubConfig("rime", "qiwo-end-sync") }
+                    }
+                }
                 finally { FcitxDaemon.disconnect(name) }
             }
         }

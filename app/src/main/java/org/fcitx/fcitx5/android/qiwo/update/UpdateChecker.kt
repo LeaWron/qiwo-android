@@ -208,69 +208,80 @@ object UpdateChecker {
         nv: Result.NewVersion
     ) {
         check(downloading.compareAndSet(false, true)) { "已有更新正在下载，请等待完成" }
-        val androidStyles = AndroidStyles(context)
-        lateinit var bar: ProgressBar
-        lateinit var label: TextView
-        val content = context.verticalLayout {
-            bar = androidStyles.progressBar.horizontal {
-                max = 100
-                isIndeterminate = false
-            }
-            add(bar, lParams {
-                width = matchParent
-                verticalMargin = dp(20)
-                horizontalMargin = dp(26)
-            })
-            label = textView {
-                text = "0%"
-                gravity = android.view.Gravity.END
-            }
-            add(label, lParams {
-                width = matchParent
-                horizontalMargin = dp(26)
-            })
-        }
-        var job: Job? = null
-        val dialog = AlertDialog.Builder(context)
-            .setTitle(context.getString(R.string.qiwo_update_downloading, nv.version))
-            .setView(content)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setCancelable(false)
-            .create()
-        dialog.setOnDismissListener { job?.cancel() }
-        dialog.show()
-        job = scope.launch {
-            try {
-                val apk = downloadApk(context, nv) { percent ->
-                    scope.launch {
-                        bar.progress = percent
-                        label.text = "$percent%"
-                    }
+        try {
+            val androidStyles = AndroidStyles(context)
+            lateinit var bar: ProgressBar
+            lateinit var label: TextView
+            val content = context.verticalLayout {
+                bar = androidStyles.progressBar.horizontal {
+                    max = 100
+                    isIndeterminate = false
                 }
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
-                if (nv.packageName != null) {
-                    org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask { installApk(context, apk) }
-                } else org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask {
-                    org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.awaitInputIdle()
-                    withContext(Dispatchers.IO) {
-                        File(context.cacheDir,"qiwo-install-pending").writeText("pending")
-                        androidx.work.WorkManager.getInstance(context).cancelUniqueWork("qiwo-webdav-sync").result.get()
-                    }
-                    try { installApk(context, apk) }
-                    catch(error: Exception) { resumeAfterInstaller(context);throw error }
+                add(bar, lParams {
+                    width = matchParent
+                    verticalMargin = dp(20)
+                    horizontalMargin = dp(26)
+                })
+                label = textView {
+                    text = "0%"
+                    gravity = android.view.Gravity.END
                 }
-            } catch (e: Exception) {
-                dialog.dismiss()
-                if (e !is kotlinx.coroutines.CancellationException) {
-                    context.toast(
-                        context.getString(
-                            R.string.qiwo_update_download_failed,
-                            e.message ?: e.javaClass.simpleName
+                add(label, lParams {
+                    width = matchParent
+                    horizontalMargin = dp(26)
+                })
+            }
+            var job: Job? = null
+            val dialog = AlertDialog.Builder(context)
+                .setTitle(context.getString(R.string.qiwo_update_downloading, nv.version))
+                .setView(content)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setCancelable(false)
+                .create()
+            dialog.setOnDismissListener { job?.cancel() }
+            dialog.show()
+            job = scope.launch {
+                try {
+                    val apk = downloadApk(context, nv) { percent ->
+                        scope.launch {
+                            bar.progress = percent
+                            label.text = "$percent%"
+                        }
+                    }
+                    dialog.setOnDismissListener(null)
+                    dialog.dismiss()
+                    if (nv.packageName != null) {
+                        org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask { installApk(context, apk) }
+                    } else org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.withExclusiveTask {
+                        org.fcitx.fcitx5.android.qiwo.sync.QiwoSync.awaitInputIdle()
+                        try {
+                            withContext(Dispatchers.IO) {
+                                File(context.cacheDir, "qiwo-install-pending").writeText("pending")
+                                androidx.work.WorkManager.getInstance(context)
+                                    .cancelUniqueWork(org.fcitx.fcitx5.android.qiwo.sync.SyncWorker.WORK_NAME).result.get()
+                            }
+                            installApk(context, apk)
+                        } catch (error: Exception) {
+                            resumeAfterInstaller(context)
+                            throw error
+                        }
+                    }
+                } catch (e: Exception) {
+                    dialog.dismiss()
+                    if (e !is kotlinx.coroutines.CancellationException) {
+                        context.toast(
+                            context.getString(
+                                R.string.qiwo_update_download_failed,
+                                e.message ?: e.javaClass.simpleName
+                            )
                         )
-                    )
+                    }
                 }
-            } finally { downloading.set(false) }
+            }
+            job.invokeOnCompletion { downloading.set(false) }
+        } catch (error: Throwable) {
+            downloading.set(false)
+            throw error
         }
     }
 
@@ -365,8 +376,10 @@ object UpdateChecker {
     }
 
     fun resumeAfterInstaller(context: Context) {
-        if (File(context.cacheDir,"qiwo-install-pending").delete()) {
+        val marker = File(context.cacheDir, "qiwo-install-pending")
+        if (marker.exists()) {
             org.fcitx.fcitx5.android.qiwo.sync.SyncWorker.applySchedule(context)
+            marker.delete()
         }
     }
 

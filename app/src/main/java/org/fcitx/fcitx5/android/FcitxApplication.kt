@@ -133,6 +133,7 @@ class FcitxApplication : Application() {
             Timber.d("Last pid is $lastPid. Set it to current pid: $currentPid")
             setValue(currentPid)
         }
+        if (!isDirectBootMode) org.fcitx.fcitx5.android.qiwo.update.UpdateChecker.resumeAfterInstaller(this)
         ClipboardManager.init(ctx)
         ThemeManager.init(resources.configuration)
         Locales.onLocaleChange(resources.configuration)

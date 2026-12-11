@@ -88,9 +88,13 @@ class AiFallbackService(private val directory: File) : Closeable {
     fun testConnection() = synchronized(this) { engine ?: throw IOException("请先启用并保存 AI 设置") }
         .rewrite("nihao", false)
 
-    @Synchronized override fun close() {
+    @Synchronized internal fun retire() {
         engine?.close()
         engine = null
+    }
+
+    @Synchronized override fun close() {
+        retire()
         val state = RimeDataFiles.child(directory, STATE)
         if (state.exists()) check(state.delete()) { "无法移除 AI 桥接文件" }
     }

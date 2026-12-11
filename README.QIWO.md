@@ -78,18 +78,12 @@ JAVA_HOME="C:\Program Files\Java\jdk-21.0.11" PATH="/c/msys64/usr/bin:$PATH" \
 在 `FcitxInputMethodService` 的 CommitStringEvent 路径上做中英数字自动空格
 （本地开关 `qiwo_auto_spacing`，默认关、与桌面端一致，不入同步——决策 D7）。
 
-重新构建（Windows，需 rustup target `aarch64-linux-android`）：
+两个发布 ABI 均使用 16 KB ELF LOAD 段对齐。安装 Android NDK 和 Rust 目标后，在本仓库根目录执行：
 
 ```sh
-cd qiwo-input-format-core
-CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="D:/Programs/Android/Sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang.cmd" \
-  cargo build --release --target aarch64-linux-android -p qiwo-input-format
-cp target/aarch64-linux-android/release/libqiwo_input_format.so \
-  ../qiwo-android/app/src/main/jniLibs/arm64-v8a/
+rustup target add aarch64-linux-android armv7-linux-androideabi
+ANDROID_NDK_HOME=/path/to/ndk/28.0.13004108 tools/build-input-format.sh ../qiwo-input-format-core
 ```
-
-（若不设 LINKER 环境变量，cargo 会误用宿主 mingw gcc 链接并报
-`unrecognized option '--eh-frame-hdr'`。）
 
 ## 许可证注意
 

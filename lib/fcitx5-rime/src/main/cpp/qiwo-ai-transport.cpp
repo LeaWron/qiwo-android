@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <cerrno>
 #include <string>
 
 extern "C" {
@@ -31,17 +32,22 @@ extern "C" __attribute__((visibility("default"))) int qiwo_loopback(lua_State *s
         args[3].find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 '`-") != std::string::npos) return 0;
     int port = std::atoi(args[0].c_str());
     if (port < 1 || port > 65535) return 0;
-    int ms = args[2] == "async_query" ? 25 : std::max(500, std::min(10000, std::atoi(args[4].c_str())));
+    int ms = args[2] == "async_query" ? 25 : std::max(500, std::min(1500, std::atoi(args[4].c_str())));
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return 0;
     struct Owner { int fd; ~Owner() { close(fd); } } owner{fd};
     if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0) return 0;
+    auto retryable = [] { return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK; };
     auto wait = [&](short events) {
-        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
-        if (remaining <= 0) return false;
-        pollfd p{fd, events, 0};
-        return poll(&p, 1, static_cast<int>(remaining)) > 0 && (p.revents & events);
+        for (;;) {
+            auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+            if (remaining <= 0) return false;
+            pollfd p{fd, events, 0};
+            int result = poll(&p, 1, static_cast<int>(remaining));
+            if (result < 0 && retryable()) continue;
+            return result > 0 && (p.revents & events);
+        }
     };
     sockaddr_in address{};
     address.sin_family = AF_INET; address.sin_port = htons(port); address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -58,6 +64,7 @@ extern "C" __attribute__((visibility("default"))) int qiwo_loopback(lua_State *s
     while (sent < request.size()) {
         if (!wait(POLLOUT)) return 0;
         auto n = send(fd, request.data() + sent, request.size() - sent, MSG_NOSIGNAL);
+        if (n < 0 && retryable()) continue;
         if (n <= 0) return 0;
         sent += n;
     }
@@ -66,6 +73,7 @@ extern "C" __attribute__((visibility("default"))) int qiwo_loopback(lua_State *s
     while (true) {
         if (!wait(POLLIN)) return 0;
         auto n = recv(fd, buffer, sizeof(buffer), 0);
+        if (n < 0 && retryable()) continue;
         if (n == 0) break;
         if (n < 0 || reply.size() + n > 16384) return 0;
         reply.append(buffer, n);

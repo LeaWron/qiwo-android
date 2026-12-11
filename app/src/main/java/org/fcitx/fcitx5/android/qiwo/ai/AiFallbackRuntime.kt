@@ -55,15 +55,33 @@ object AiFallbackRuntime {
                 .putInt("minimum", next.autoMinLength).putInt("debounce", next.autoDebounceMs).commit()) { "无法保存 AI 设置" }
         }
         val mutation = {
-            persist()
             synchronized(this) {
-                service?.close()
-                service = AiFallbackService(QiwoSync.rimeUserDir).also { it.configure(next) }
+                val root = QiwoSync.rimeUserDir
+                val previous = service
+                val files = listOf(AiFallbackService.STATE, AiFallbackService.PATCH).associate {
+                    val file = RimeDataFiles.child(root, it)
+                    file to if (file.isFile) file.readText() else null
+                }
+                val replacement = AiFallbackService(root)
+                try {
+                    replacement.configure(next)
+                    service = replacement
+                    persist()
+                } catch (error: Exception) {
+                    service = previous
+                    replacement.retire()
+                    for ((file, contents) in files) {
+                        if (contents == null) file.delete() else RimeDataFiles.write(file, contents)
+                    }
+                    throw error
+                }
+                previous?.retire()
             }
         }
-        // Revocation is immediate; do not keep sending while waiting for composition to become idle.
-        if (old.enabled && !next.enabled) { persist(); stop() }
-        if (old.enabled || next.enabled) {
+        if (old.enabled && !next.enabled) {
+            mutation()
+            QiwoSync.changeGrammarModel { RimeDataFiles.clearBuild(QiwoSync.rimeUserDir) }
+        } else if (next.enabled) {
             QiwoSync.changeGrammarModel { mutation(); RimeDataFiles.clearBuild(QiwoSync.rimeUserDir) }
         } else mutation()
         Unit

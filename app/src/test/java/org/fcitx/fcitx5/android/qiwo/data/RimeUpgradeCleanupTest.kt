@@ -6,7 +6,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.yaml.snakeyaml.Yaml
-import org.fcitx.fcitx5.android.qiwo.sync.FileSelector
 import java.nio.file.Files
 
 class RimeUpgradeCleanupTest {
@@ -43,7 +42,6 @@ class RimeUpgradeCleanupTest {
         assertTrue(updated.contains("other: \"unchanged\""))
         assertEquals(original, user.resolve(".qiwo-sync/upgrade-backups").walkTopDown().single { it.name=="default.custom.yaml" }.readText())
         assertFalse(user.resolve("build").exists())
-        assertFalse(FileSelector.shouldSync(".qiwo-sync/upgrade-backups/example/default.custom.yaml"))
         assertEquals("learning", user.resolve("test.userdb/data").readText())
         assertEquals("sync", user.resolve("sync/device/data").readText())
         assertEquals("phrase", user.resolve("custom_phrase.txt").readText())

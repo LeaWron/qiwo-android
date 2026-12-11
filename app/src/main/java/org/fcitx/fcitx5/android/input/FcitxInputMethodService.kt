@@ -433,11 +433,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (text.isEmpty() || !prefs.keyboard.qiwoAutoSpacing.getValue()) return text
         val ic = currentInputConnection ?: return text
         val composed = composingText.toString()
-        var before = ic.getTextBeforeCursor(composed.length + 4, 0)?.toString()
+        val beforeLength = composed.length + 4
+        val surrounding = if (Build.VERSION.SDK_INT >= 31) ic.getSurroundingText(beforeLength, 4, 0) else null
+        var before: String?
+        val after: String?
+        if (Build.VERSION.SDK_INT >= 31 && surrounding != null) {
+            before = surrounding.text.take(minOf(surrounding.selectionStart, surrounding.selectionEnd)).toString()
+            after = surrounding.text.drop(maxOf(surrounding.selectionStart, surrounding.selectionEnd)).toString()
+        } else {
+            before = ic.getTextBeforeCursor(beforeLength, 0)?.toString()
+            after = ic.getTextAfterCursor(4, 0)?.toString()
+        }
         if (before != null && composed.isNotEmpty() && before.endsWith(composed)) {
             before = before.dropLast(composed.length)
         }
-        val after = ic.getTextAfterCursor(4, 0)?.toString()
         return QiwoInputFormat.format(text, before, after)
     }
 

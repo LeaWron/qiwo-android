@@ -20,7 +20,10 @@ object AssistantTasks {
 
     @Synchronized fun snapshot(): JSONObject? {
         if (state == null && file.isFile) {
-            val previous = JSONObject(file.readText())
+            val previous = try { JSONObject(file.readText()) } catch (_: org.json.JSONException) {
+                file.delete()
+                return null
+            }
             if (previous.optString("phase") !in terminal) previous.put("phase", "interrupted")
             state = previous
         }

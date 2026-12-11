@@ -28,7 +28,7 @@ class SyncWorker(context: Context, params: WorkerParameters) :
     }
 
     companion object {
-        private const val WORK_NAME = "qiwo-webdav-sync"
+        internal const val WORK_NAME = "qiwo-webdav-sync"
 
         fun applySchedule(context: Context) {
             val wm = WorkManager.getInstance(context)

@@ -16,7 +16,7 @@ import java.io.File
  * 而这个文件里有 WebDAV 明文密码。所有版本上它还能被文件管理器和 USB(MTP)
  * 看到。内部存储只有本应用可读。
  *
- * 凭据本来就不会被上传：`.qiwo-sync/` 在 FileSelector 的排除目录里，而且包含
+ * 凭据本来就不会被上传：`.qiwo-sync/` 在 共享同步核心 的排除目录里，而且包含
  * 规则是白名单。挪位置解决的是**本机上被其他应用读走**。
  */
 data class WebDavConfig(

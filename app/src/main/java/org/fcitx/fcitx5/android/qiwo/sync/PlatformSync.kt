@@ -46,8 +46,7 @@ object PlatformSync {
 
     private val sharedPrefsDir = File(appContext.applicationInfo.dataDir, "shared_prefs")
     private val dataBasesDir = File(appContext.applicationInfo.dataDir, "databases")
-    private val externalDir get() = appContext.getExternalFilesDir(null)!!
-    private val rimeDirName = "data/rime"
+    private val externalDir get() = appContext.getExternalFilesDir(null) ?: appContext.filesDir
 
     private fun defaultPrefsFileName() = "${appContext.packageName}_preferences.xml"
 
@@ -147,16 +146,14 @@ object PlatformSync {
     // ---- zip 导出/导入 ----
 
     private fun shouldSkip(prefix: String, relPath: String): Boolean {
-        if (prefix != "external") return false
-        val p = relPath.replace('\\', '/')
-        return p == rimeDirName || p.startsWith("$rimeDirName/")
+        return !platformEntryAllowed(prefix, relPath, defaultPrefsFileName())
     }
 
     private fun exportZip(dest: File, exportTime: Long) {
         ZipOutputStream(FileOutputStream(dest).buffered()).use { zip ->
             writeTree(sharedPrefsDir, "shared_prefs", zip)
             writeTree(dataBasesDir, "databases", zip)
-            writeTree(externalDir, "external", zip)
+            if (externalDir != appContext.filesDir) writeTree(externalDir, "external", zip)
             zip.putNextEntry(ZipEntry("qiwo-metadata.json"))
             zip.write(
                 JSONObject()
@@ -171,14 +168,40 @@ object PlatformSync {
     private fun writeTree(srcDir: File, prefix: String, zip: ZipOutputStream) {
         if (!srcDir.exists()) return
         zip.putNextEntry(ZipEntry("$prefix/"))
-        srcDir.walkTopDown().forEach { f ->
-            val rel = f.relativeTo(srcDir).path
-            if (rel.isEmpty() || shouldSkip(prefix, rel)) return@forEach
+        val root = srcDir.canonicalFile
+        root.walkTopDown().onEnter { dir ->
+            dir == root || (dir.canonicalFile == dir && !shouldSkip(prefix, dir.relativeTo(root).path))
+        }.forEach { f ->
+            val rel = f.relativeTo(root).path
+            if (rel.isEmpty() || f.canonicalFile != f || shouldSkip(prefix, rel)) return@forEach
             if (f.isDirectory) {
                 zip.putNextEntry(ZipEntry("$prefix/${rel.replace('\\', '/')}/"))
             } else if (f.isFile) {
                 zip.putNextEntry(ZipEntry("$prefix/${rel.replace('\\', '/')}"))
-                f.inputStream().use { it.copyTo(zip) }
+                if (prefix == "databases") writeDatabaseSnapshot(f, zip) else f.inputStream().use { it.copyTo(zip) }
+            }
+        }
+    }
+
+    private fun writeDatabaseSnapshot(file: File, zip: ZipOutputStream) {
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val snapshot = File.createTempFile("clipboard-", ".db", appContext.cacheDir)
+                try {
+                    db.execSQL("VACUUM INTO ?", arrayOf(snapshot.path))
+                    snapshot.inputStream().use { it.copyTo(zip) }
+                } finally { snapshot.delete() }
+            } else {
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { result ->
+                    check(result.moveToFirst() && result.getInt(0) == 0) { "剪贴板数据库忙，请重试" }
+                }
+                db.beginTransaction()
+                try {
+                    // A writer may have committed between the checkpoint and our write lock.
+                    check(File(file.path + "-wal").length() == 0L) { "剪贴板数据库已更新，请重试" }
+                    file.inputStream().use { it.copyTo(zip) }
+                } finally { db.endTransaction() }
             }
         }
     }
@@ -188,30 +211,25 @@ object PlatformSync {
             deleteRecursively(); mkdirs()
         }
         try {
-            ZipInputStream(src.inputStream().buffered()).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    val name = entry.name.replace('\\', '/')
-                    // zip 路径防穿越 + 双保险排除 rime 子树
-                    if (!name.contains("..") && !name.startsWith("external/$rimeDirName")) {
-                        val out = File(tempDir, name)
-                        if (entry.isDirectory) out.mkdirs()
-                        else {
-                            out.parentFile?.mkdirs()
-                            FileOutputStream(out).use { zip.copyTo(it) }
-                        }
-                    }
-                    entry = zip.nextEntry
-                }
-            }
+            extractPlatformArchive(src, tempDir, defaultPrefsFileName())
             // 设备级键：把本机当前 XML 中的值改补进导入的 prefs XML
             patchDeviceLevelKeys(File(tempDir, "shared_prefs/${defaultPrefsFileName()}"))
             // 覆盖式拷贝（不清目录）
             File(tempDir, "shared_prefs").takeIf { it.isDirectory }
                 ?.copyRecursively(sharedPrefsDir, overwrite = true)
-            File(tempDir, "databases").takeIf { it.isDirectory }
-                ?.copyRecursively(dataBasesDir, overwrite = true)
-            File(tempDir, "external").takeIf { it.isDirectory }
+            File(tempDir, "databases/clbdb").takeIf { it.isFile }?.let { incoming ->
+                android.database.sqlite.SQLiteDatabase.openDatabase(incoming.path, null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                    check(db.isDatabaseIntegrityOk) { "剪贴板数据库快照损坏" }
+                }
+                // Publish atomically. The next process installs it before Room opens its first handle.
+                val staged = File(dataBasesDir, "clbdb.restore")
+                dataBasesDir.mkdirs()
+                val part = File(dataBasesDir, "clbdb.restore.part")
+                incoming.copyTo(part, overwrite = true)
+                check(part.renameTo(staged))
+            }
+            File(tempDir, "external").takeIf { it.isDirectory && externalDir != appContext.filesDir }
                 ?.copyRecursively(externalDir, overwrite = true)
         } finally {
             tempDir.deleteRecursively()
@@ -222,16 +240,56 @@ object PlatformSync {
     private fun patchDeviceLevelKeys(importedXml: File) {
         if (!importedXml.exists()) return
         val currentXml = File(sharedPrefsDir, defaultPrefsFileName())
-        val currentLines = if (currentXml.exists()) currentXml.readLines() else emptyList()
+        val current = if (currentXml.exists()) currentXml.readText() else ""
         var text = importedXml.readText()
         for (key in DEVICE_LEVEL_PREF_KEYS) {
-            val entryRegex = Regex("""^\s*<[^>]*name="$key"[^>]*/>\s*$""", RegexOption.MULTILINE)
-            val localLine = currentLines.firstOrNull { it.contains("name=\"$key\"") }
-            text = entryRegex.replace(text, "")
-            if (localLine != null) {
-                text = text.replace("</map>", "$localLine\n</map>")
-            }
+            val entry = Regex("""<([\w-]+)\s+name="$key"(?=[\s/>])[^>]*?(?:/\s*>|>[\s\S]*?</\1\s*>)""")
+            text = entry.replace(text, "")
+            entry.find(current)?.let { text = text.replace("</map>", it.value + "\n</map>") }
         }
         importedXml.writeText(text)
+    }
+}
+
+internal fun platformEntryAllowed(prefix: String, relative: String, preferences: String): Boolean {
+    if ('\\' in relative) return false
+    val parts = relative.split('/')
+    if (parts.any { it == "." || it == ".." || it.isEmpty() || it == ".qiwo-sync" }) return false
+    return when (prefix) {
+        "shared_prefs" -> relative == preferences || relative == "picker_recently_used.xml"
+        "databases" -> relative == "clbdb"
+        "external" -> relative != "data/rime" && !relative.startsWith("data/rime/")
+        else -> false
+    }
+}
+
+internal fun restorePlatformDatabase(database: File) {
+    val staged = File(database.parentFile, database.name + ".restore")
+    if (!staged.isFile) return
+    for (suffix in listOf("-wal", "-shm", "-journal")) {
+        val sidecar = File(database.path + suffix)
+        check(!sidecar.exists() || sidecar.delete())
+    }
+    check(staged.renameTo(database))
+}
+
+internal fun extractPlatformArchive(src: File, tempDir: File, preferences: String) {
+    ZipInputStream(src.inputStream().buffered()).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            val name = entry.name.replace('\\', '/')
+            // zip 路径防穿越 + 双保险排除 rime 子树
+            val prefix = name.substringBefore('/')
+            val relative = name.substringAfter('/', "").trimEnd('/')
+            if (relative.isNotEmpty() && platformEntryAllowed(prefix, relative, preferences)) {
+                val out = File(tempDir, name)
+                if (entry.isDirectory) out.mkdirs()
+                else {
+                    out.parentFile?.mkdirs()
+                    FileOutputStream(out).use { zip.copyTo(it) }
+                }
+            }
+            entry = zip.nextEntry
+        }
     }
 }
