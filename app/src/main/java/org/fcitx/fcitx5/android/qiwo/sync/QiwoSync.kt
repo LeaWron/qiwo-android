@@ -326,17 +326,21 @@ object QiwoSync {
         check(status.syncStatusValue("Lease")?.equals("False", ignoreCase = true) == true) {
             "输入法正执行其他维护任务，请稍后重试"
         }
-        val acquired = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+        var lastState = status
+        val acquired = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
             var granted = false
             while (!granted) {
                 setAddonSubConfig("rime", "qiwo-begin-sync")
                 val next = getAddonSubConfig("rime", "qiwo-sync-state")
+                lastState = next
                 granted = next.syncStatusValue("Lease")?.equals("True", ignoreCase = true) == true
                 if (!granted) kotlinx.coroutines.delay(200)
             }
             true
         } == true
-        check(acquired) { "输入法正执行其他维护任务，请稍后重试" }
+        check(acquired) {
+            "输入法正执行其他维护任务，请稍后重试 (phase=${lastState.syncStatusValue("Phase")}, op=${lastState.syncStatusValue("Operation")}, quiet=${lastState.syncStatusValue("Quiet")}, lease=${lastState.syncStatusValue("Lease")})"
+        }
         return true
     }
 
