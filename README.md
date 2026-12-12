@@ -1,3 +1,8 @@
+> **开源声明与上游说明**
+>
+> 齐我输入法 Android 版基于 [fcitx5-android/fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 和 [rime/librime](https://github.com/rime/librime) 二次开发，分别遵循 [GNU LGPL-2.1+](LICENSE) 和 [BSD-3-Clause](https://github.com/rime/librime/blob/master/LICENSE)。
+> 齐我集成了白霜词库和跨端同步，新增动态拼音触控热区，并支持可选的万象模型与 AI 兜底。
+
 > **这是齐我输入法（Qiwo）的分支。** 本文件是上游 fcitx5-android 的原文，保持不动以免同步时冲突；
 > Qiwo 的安装、差异、更新与发布流程见 **[README.QIWO.md](README.QIWO.md)**。
 
