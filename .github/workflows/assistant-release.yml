@@ -6,7 +6,7 @@ on:
     inputs:
       version:
         required: true
-        default: '0.1.18'
+        default: '0.1.23'
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Manual retries use the original tagged sources with the fixed workflow.
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/companion-android-v{0}', inputs.version) || github.sha }}
           submodules: false
           fetch-depth: 0
       - id: source
@@ -24,14 +26,15 @@ jobs:
           repository: LeaWron/qiwo-companion
           ref: ${{ steps.source.outputs.commit }}
           path: qiwo-companion
-          ssh-key: ${{ secrets.QIWO_COMPANION_SSH_KEY }}
           persist-credentials: false
       - run: git -C qiwo-companion submodule update --init --recursive
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - run: |
           sdkmanager --install 'ndk;28.0.13004108' 'platforms;android-36' 'build-tools;36.1.0'
           rustup toolchain install stable --profile minimal
@@ -55,12 +58,12 @@ jobs:
           name: qiwo-assistant-android
           path: plugin/assistant/build/outputs/apk/release/*.apk
       - name: Publish verified plugin
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.QIWO_RELEASES_TOKEN }}
         run: |
           flags=(--latest=false)
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" plugin/assistant/build/outputs/apk/release/*.apk "${flags[@]}" \
+          gh release create "companion-android-v$VERSION" plugin/assistant/build/outputs/apk/release/*.apk "${flags[@]}" \
             --repo LeaWron/qiwo-releases --title "齐我助手 Android $VERSION" \
             --notes '独立助手插件 APK；需齐我输入法 0.2.11 或更新版本。助手内检查更新独立下载安装插件。'
