@@ -36,7 +36,7 @@ class AssistantCommands(private val activity: Activity, private val lifecycle: L
             check(info.getInt("api")==1 && info.getString("version")==metadata.getString("version") &&
                 info.getString("sourceCommit")==metadata.getString("sourceCommit")) { "助手组件版本不一致，请重新安装助手插件" }
             JSONObject().put("frontend", "qiwo-android").put("imeVersion", BuildConfig.VERSION_NAME)
-                .put("companionVersion", component.version.ifEmpty { metadata.getString("version") + "（内置）" }).put("userDir", QiwoSync.rimeUserDir.absolutePath)
+                .put("companionVersion", component.version.ifEmpty { metadata.getString("version") }).put("userDir", QiwoSync.rimeUserDir.absolutePath)
                 .put("cleanupSupported", true).put("syncApplySupported", true).put("systemInstall", true)
         }
         "load_config" -> configJson(QiwoSync.loadConfig())
