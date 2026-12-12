@@ -39,6 +39,9 @@ jobs:
           sdkmanager --install 'ndk;28.0.13004108' 'platforms;android-36' 'build-tools;36.1.0'
           rustup toolchain install stable --profile minimal
       - uses: gradle/actions/setup-gradle@v4
+      - name: Use the dispatch commit's verifier with the original tagged sources
+        if: github.event_name == 'workflow_dispatch'
+        run: git restore --source="$GITHUB_SHA" --worktree -- tools/verify-plugin-apks.py
       - name: Build signed independent APKs
         env:
           REQUESTED_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
