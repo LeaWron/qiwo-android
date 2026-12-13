@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class AiFallbackServiceTest {
     @get:Rule val temp = TemporaryFolder()
     private class Mock : AutoCloseable {
+        @Volatile var last = ""
         val calls = AtomicInteger()
         @Volatile var content = "\n“你好 API”\n"
         @Volatile var slow = false
@@ -28,7 +29,11 @@ class AiFallbackServiceTest {
             createContext("/v1/chat/completions") { exchange ->
                 calls.incrementAndGet()
                 val body = JSONObject(exchange.requestBody.bufferedReader().readText())
-                val valid = body.getString("model") == "fixture" && body.getJSONArray("messages").getJSONObject(0).getString("role") == "system"
+                val messages = body.getJSONArray("messages")
+                last = messages.getJSONObject(messages.length() - 1).getString("content")
+                val valid = body.getInt("temperature") == 0 && body.getInt("max_tokens") == 128 &&
+                    messages.length() == (if ("纠错提示:" in last && '`' !in last) 14 else 10) && messages.getJSONObject(messages.length() - 2).getString("role") == "assistant" &&
+                    body.getString("model") == "fixture" && body.getJSONArray("messages").getJSONObject(0).getString("role") == "system"
                 val text = content
                 if (slow) try { Thread.sleep(1200) } catch (_: InterruptedException) { }
                 try {
@@ -55,7 +60,7 @@ class AiFallbackServiceTest {
     private data class Reply(val code: Int, val json: JSONObject)
     private fun state(root: File) = JSONObject(root.resolve(AiFallbackService.STATE).readText())
     private fun request(state: JSONObject, route: String = "rewrite", input: String = "nihao",
-                        token: String? = state.getString("token")): Reply {
+                        token: String? = state.getString("token"), hints: JSONObject = JSONObject()): Reply {
         val connection = URI("http://127.0.0.1:${state.getInt("port")}/v1/$route").toURL()
             .openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
@@ -63,7 +68,7 @@ class AiFallbackServiceTest {
             connection.requestMethod = "POST"; connection.doOutput = true
             token?.let { connection.setRequestProperty("X-Qiwo-Token", it) }
             connection.setRequestProperty("Content-Type", "application/json")
-            val bytes = JSONObject().put("input", input).toString().toByteArray()
+            val bytes = hints.put("input", input).toString().toByteArray()
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use { it.write(bytes) }
             val code = connection.responseCode
@@ -174,7 +179,13 @@ class AiFallbackServiceTest {
                 } while (response.json.getString("status") != "ready" && System.nanoTime() < deadline)
                 assertEquals("ready", response.json.getString("status"))
                 assertEquals("你好 API", response.json.getString("candidate"))
-                assertEquals(1, mock.calls.get()); assertEquals(200, request(state).code); assertEquals(1, mock.calls.get())
+                assertEquals(1, mock.calls.get())
+                assertEquals("拼音: nihao", mock.last)
+                mock.content = "拟好"
+                assertEquals("拟好", request(state).json.getString("candidate"))
+                assertTrue("纠错提示:" in mock.last)
+                assertEquals("你好 API", request(state, "async_query").json.getString("candidate"))
+                assertEquals(2, mock.calls.get())
             }
         }
     }
@@ -207,11 +218,54 @@ class AiFallbackServiceTest {
         }
     }
 
+    @Test fun automaticPromptKeepsNormalizedLocalCandidates() {
+        Mock().use { mock ->
+            val root = temp.newFolder()
+            AiFallbackService(root).use { service ->
+                service.configure(mock.config(auto = true))
+                val state = state(root)
+                val hints = JSONObject().put("preedit", "ni hao\n")
+                    .put("candidates", org.json.JSONArray(listOf("你好", "你\t好", "拟好", "尼好", "泥好")))
+                val deadline = System.nanoTime() + 2_000_000_000L
+                do {
+                    val reply = request(state, "async_query", hints = hints)
+                    if (reply.json.getString("status") == "ready") break
+                    Thread.sleep(15)
+                } while (System.nanoTime() < deadline)
+                assertEquals("拼音: nihao\n音节: ni hao\n本地候选: 你好 | 拟好 | 尼好", mock.last)
+                assertEquals(1, mock.calls.get())
+            }
+        }
+    }
+
+    @Test fun contextIsNormalizedAndPartitionsCache() {
+        Mock().use { mock ->
+            val root = temp.newFolder()
+            AiFallbackService(root).use { service ->
+                service.configure(mock.config())
+                val state = state(root)
+                assertEquals(200, request(state).code)
+                assertTrue(mock.last.startsWith("拼音: nihao\n纠错提示: "))
+                val hints = JSONObject().put("preedit", "ni hao\n")
+                    .put("candidates", org.json.JSONArray(listOf("你好", "你\t好", "拟好", "尼好", "泥好")))
+                repeat(2) { assertEquals(200, request(state, hints = hints).code) }
+                assertTrue(mock.last.startsWith("拼音: nihao\n音节: ni hao\n纠错提示: "))
+                assertFalse("拟好" in mock.last)
+                assertEquals(2, mock.calls.get())
+                assertEquals(200, request(state, input = "wo`id`").code)
+            }
+        }
+    }
+
     @Test fun sanitationMatchesDesktop() {
+        assertEquals("你好？", AiFallbackService.sanitizeCandidate("<think>分析\n</think>**“你好？”**。", "nihao"))
+        assertEquals("useState", AiFallbackService.sanitizeCandidate("useState", "`useState`"))
+        for (raw in listOf("<think>你好", "Hello", "Hi all", "请问", "抱歉", "不知道", "好".repeat(6), "好123456789"))
+            assertNull(AiFallbackService.sanitizeCandidate(raw, "nihao"))
         for (raw in listOf("\n“你好”\n", "```text\n你好\n```", "**你好**", "__你好__", "「你好」"))
-            assertEquals("你好", AiFallbackService.sanitizeCandidate(raw, 5))
+            assertEquals("你好", AiFallbackService.sanitizeCandidate(raw, "nihao"))
         for (raw in listOf("", "解释：你好", "回答\n你好", "以下是句子", "好".repeat(32), "```python\n你好\n```", "你\u2028好"))
-            assertNull(AiFallbackService.sanitizeCandidate(raw, 5))
+            assertNull(AiFallbackService.sanitizeCandidate(raw, "nihao"))
     }
 
     @Test fun lruCacheEvictsOldestAndRetainsRecentlyUsedCandidate() {

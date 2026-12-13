@@ -57,6 +57,13 @@ extern "C" __attribute__((visibility("default"))) int qiwo_loopback(lua_State *s
         if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) != 0 || error) return 0;
     }
     std::string body = "{\"input\":\"" + args[3] + "\"}";
+    // Lua supplies a compact JSON object with escaped preedit and candidates.
+    size_t length = 0;
+    const char *context = lua_tolstring(state, 6, &length);
+    if (context && length > 2 && length <= 32768 && context[0] == '{' && context[length - 1] == '}') {
+        body.back() = ',';
+        body.append(context + 1, length - 1);
+    }
     std::string request = "POST /v1/" + args[2] + " HTTP/1.1\r\nHost: 127.0.0.1:" + args[0] +
         "\r\nX-Qiwo-Token: " + args[1] + "\r\nContent-Type: application/json\r\nContent-Length: " +
         std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
